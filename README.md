@@ -1,6 +1,10 @@
 # Granny Legacy Infinite Coins
 
-ماد پول بی‌نهایت برای Granny Legacy نسخه PC — ساخته‌شده برای رضا.
+ماد پول بی‌نهایت برای Granny Legacy نسخه PC **1.8.2** — ساخته‌شده برای رضا.
+
+هدف این نسخه بازی **1.8.2** رضاست. مادهای MelonLoader این بازی روی نسخه‌های
+1.7.9 تا 1.8.8 کار کرده‌اند و این ماد هم به فیلد خاصی از یک نسخه وابسته نیست
+(فیلد سکه را هنگام اجرا پیدا می‌کند)، ولی هنوز روی PC رضا تست نشده.
 
 A MelonLoader mod that sets the coin balance in Granny Legacy (PC) to
 999,999 and keeps it there while you play.
@@ -34,7 +38,7 @@ dotnet build GrannyLegacyInfiniteCoins.csproj -c Release
 
 خروجی: `bin/Release/net472/GrannyLegacyInfiniteCoins.dll`
 
-## ترینر EXE / Trainer EXE (v1.1.0)
+## ترینر EXE / Trainer EXE (v1.1.1)
 
 فقط `GrannyLegacyTrainer.exe` را دانلود و اجرا کن؛ پوشه بازی را خودش پیدا
 می‌کند یا ازت می‌پرسد، بودن MelonLoader را چک می‌کند و DLL پول بی‌نهایت

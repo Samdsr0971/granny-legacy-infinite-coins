@@ -5,8 +5,8 @@
     <AssemblyName>GrannyLegacyTrainer</AssemblyName>
     <RootNamespace>GrannyLegacyTrainer</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.1.0</Version>
-    <FileVersion>1.1.0.0</FileVersion>
+    <Version>1.1.1</Version>
+    <FileVersion>1.1.1.0</FileVersion>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
   </PropertyGroup>

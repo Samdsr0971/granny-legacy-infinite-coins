@@ -28,7 +28,7 @@ namespace GrannyLegacyTrainer
 
         public TrainerForm()
         {
-            Text = "Granny Legacy Trainer - Infinite Coins v1.1.0";
+            Text = "Granny Legacy Trainer - Infinite Coins v1.1.1";
             Width = 640;
             Height = 340;
             StartPosition = FormStartPosition.CenterScreen;

@@ -5,7 +5,7 @@ using System.Reflection;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(GrannyLegacyInfiniteCoins.CoinMod),
-    "Granny Legacy Infinite Coins", "1.0.0", "Samdsr0971")]
+    "Granny Legacy Infinite Coins", "1.1.1", "Samdsr0971")]
 [assembly: MelonColor(255, 195, 255, 0)]
 
 namespace GrannyLegacyInfiniteCoins
@@ -52,7 +52,8 @@ namespace GrannyLegacyInfiniteCoins
 
         public override void OnInitializeMelon()
         {
-            LoggerInstance.Msg("Infinite Coins loaded. Balance target: " + CoinAmount);
+            LoggerInstance.Msg("Infinite Coins loaded (target game: Granny Legacy PC 1.8.2). Balance target: " + CoinAmount);
+            LogGameVersion();
             ScanAndSet("start");
         }
 
@@ -88,6 +89,20 @@ namespace GrannyLegacyInfiniteCoins
                 else
                     LoggerInstance.Msg("Coin balance set in " + changed + " place(s).");
             }
+        }
+
+        private void LogGameVersion()
+        {
+            try
+            {
+                Type app = FindType("UnityEngine.Application");
+                if (app == null) return;
+                PropertyInfo version = app.GetProperty("version");
+                if (version != null)
+                    LoggerInstance.Msg("Game version reported by Unity: " +
+                        version.GetValue(null, null));
+            }
+            catch { }
         }
 
         // ---- PlayerPrefs -------------------------------------------------
