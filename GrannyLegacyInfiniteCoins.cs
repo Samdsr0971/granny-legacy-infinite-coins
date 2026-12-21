@@ -5,7 +5,7 @@ using System.Reflection;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(GrannyLegacyInfiniteCoins.CoinMod),
-    "Granny Legacy Infinite Coins", "1.1.1", "Samdsr0971")]
+    "Granny Legacy Infinite Coins", "1.2.0", "Samdsr0971")]
 [assembly: MelonColor(255, 195, 255, 0)]
 
 namespace GrannyLegacyInfiniteCoins

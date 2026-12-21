@@ -4,7 +4,7 @@
     <AssemblyName>GrannyLegacyInfiniteCoins</AssemblyName>
     <RootNamespace>GrannyLegacyInfiniteCoins</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- Build on any OS without a local .NET Framework install. -->
     <RestoreEnable>True</RestoreEnable>
