@@ -25,8 +25,13 @@ namespace GrannyLegacyTrainer
     // status, log, credit. No MelonLoader, no downloads, nothing to install.
     //
     // Coins + shop, from Reza's own GameAssembly.dll + global-metadata.dat
-    // (Granny Legacy 1.8.2): the shop balance is the PlayerPrefs int key
-    // "Coins" and every shop option is a PlayerPrefs int key "*_BOUGHT"
+    // (Granny Legacy 1.8.2): the shop balance is the PlayerPrefs FLOAT key
+    // "Coins" (MainMenu.AttemptBuy_* call PlayerPrefs.GetFloat/SetFloat and
+    // compare/subtract float prices, e.g. 5.0 for Grandpa) and every shop
+    // option is a PlayerPrefs int key "*_BOUGHT". v2.1 wrote Coins as the
+    // integer 999999; read back as float bits that is ~1.4e-39, so the shop
+    // showed 0 while *_BOUGHT=1 correctly showed PURCHASED. v2.2 writes the
+    // IEEE-754 bits of 999999f (0x497423F0) into the same DWORD.
     // (MainMenu.AttemptBuy_GR / _EX / ...). On Windows Unity stores
     // PlayerPrefs in HKCU\Software\<Company>\<Product> as DWORD values
     // named "<key>_h<hash>", hash = djb2-xor seed 5381. While a cheat is
@@ -39,7 +44,9 @@ namespace GrannyLegacyTrainer
     // Next Scan, then Freeze. Experimental until tested on Reza's PC.
     internal sealed class TrainerForm : Form
     {
-        private const int CoinAmount = 999999;
+        // DWORD bits of the float 999999f, because "Coins" is a
+        // PlayerPrefs float, not an int (see note above).
+        private const int CoinAmount = unchecked((int)0x497423F0);
         private static readonly string[] UnlockKeys =
         {
             "NM_BOUGHT", "GRANDPA_BOUGHT", "EXTRAS_BOUGHT", "CC_BOUGHT",
@@ -84,7 +91,7 @@ namespace GrannyLegacyTrainer
             });
             Controls.Add(new Label
             {
-                Text = "Trainer Version: v2.1  |  Game Version: v1.8.2  |  Credit: Samdsr0971",
+                Text = "Trainer Version: v2.2  |  Game Version: v1.8.2  |  Credit: Samdsr0971",
                 AutoSize = true, Location = new Point(24, 54),
                 ForeColor = Color.FromArgb(170, 170, 170),
                 Font = new Font("Segoe UI", 9.5f)
@@ -185,7 +192,7 @@ namespace GrannyLegacyTrainer
 
             string found = FindGameFolder();
             if (found != null) _folderBox.Text = found;
-            Log("Trainer v2.1 started. Game folder: " +
+            Log("Trainer v2.2 started. Game folder: " +
                 (found ?? "not found yet"));
 
             for (int i = 0; i < 5; i++)

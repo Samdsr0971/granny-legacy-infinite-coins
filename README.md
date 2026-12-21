@@ -104,3 +104,18 @@ ammo (guided memory scan + freeze, experimental), Num 5 unlock
 everything. Coins/shop write the game's own PlayerPrefs keys; health and
 ammo are runtime fields, hence the guided scan. Not yet tested on
 Reza's PC.
+
+## v2.2 — اصلاح سکه / Coins fix
+
+علت صفر بودن سکه پیدا شد: کلید `Coins` در بازی **float** است، نه int.
+در `MainMenu.AttemptBuy_*` بازی با `PlayerPrefs.GetFloat/SetFloat` سکه را
+می‌خواند و قیمت‌های float (مثل 5.0) کم می‌کند. نسخه v2.1 عدد صحیح 999999
+را می‌نوشت که وقتی به‌صورت float خوانده شود تقریباً صفر است، برای همین
+فروشگاه 0 نشان می‌داد ولی `*_BOUGHT=1` درست PURCHASED نشان می‌داد.
+v2.2 بیت‌های float عدد 999999f (`0x497423F0`) را در همان DWORD می‌نویسد.
+
+Root cause found: `Coins` is a PlayerPrefs **float**, not an int.
+`MainMenu.AttemptBuy_*` use `PlayerPrefs.GetFloat/SetFloat` with float
+prices (e.g. 5.0). v2.1 wrote integer 999999, which reads back as a float
+of ~1.4e-39, so the shop showed 0 while `*_BOUGHT=1` showed PURCHASED.
+v2.2 writes the IEEE-754 bits of 999999f (`0x497423F0`) into the DWORD.
