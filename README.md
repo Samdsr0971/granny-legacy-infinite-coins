@@ -146,3 +146,36 @@ the `Coins` key. v2.3 writes it exactly like Unity: raw
 `RegSetValueEx`, type `REG_DWORD`, 8 bytes of double 999999.0
 (`00 00 00 00 7E 84 2E 41`), then reads it back into the log.
 Close the game, activate, then launch the game.
+
+## v2.4 — جان و تیر بی‌نهایت واقعی / Real infinite health + ammo
+
+اسکن هدایت‌شده حذف شد. از دیس‌اسمبلی `GameAssembly.dll` نسخه 1.8.2 رضا:
+
+- بازیکن اصلاً مخزن جان ندارد: `Health` مال `AI_Slendrina` است و
+  `PickRay.HP` اشاره به `HandlePuzzles` است. مرگ اسکریپتی است:
+  `PlayerStatus.GrannyCaughtYou / GrandpaCaughtYou / MomDeath /
+  KnockDeath / NormalDeath` و چند متد مرگ دیگر. **Num 3** امضای دقیق
+  (AOB) این متدها را در حافظه بازی پیدا می‌کند (هر امضا در باینری 1.8.2
+  دقیقاً یک بار هست) و بایت اولشان را `RET` می‌کند؛ خاموش‌کردن تیک،
+  بایت اصلی را برمی‌گرداند. یعنی God Mode واقعی: گرفته‌شدن/مرگ اتفاق
+  نمی‌افتد.
+- تیر `PickRay.AmmoAmount` است، float در آفست `PickRay+0x128` با
+  مقدار 0/1/2. شلیک فقط وقتی کار می‌کند که مقدار دقیقاً 1 یا 2 باشد،
+  پس فریز روی 999 شلیک را خراب می‌کرد. **Num 4** هر دو دستور کم‌کردن
+  تیر در `PickRay.Update` را NOP می‌کند و نمونه زنده `PickRay` را با
+  اعتبارسنجی فیلدهایش در حافظه پیدا و `AmmoAmount` را روی **2** فریز
+  می‌کند.
+
+Guided scan removed. From disassembling Reza's 1.8.2
+`GameAssembly.dll`: the player has no health pool (`Health` belongs
+to `AI_Slendrina`, `PickRay.HP` is a `HandlePuzzles` reference);
+death is scripted via `PlayerStatus` death methods. Num 3 AOB-scans
+for those exact method prologues (each unique in the 1.8.2 binary),
+patches the first byte to `RET`, and restores it when toggled off -
+a real god mode. Ammo is `PickRay.AmmoAmount`, a float at
+`PickRay+0x128` holding 0/1/2; shooting only fires at exactly 1 or
+2, so Num 4 NOPs both decrement stores in `PickRay.Update` and
+freezes the live `PickRay` instance (found by field validation) to
+2. Run the trainer as administrator, start a run in game, then
+Num 3 / Num 4. Not yet tested on Reza's PC - check the log for
+`PATCHED ...` and `Ammo: PickRay instance at ...` lines.

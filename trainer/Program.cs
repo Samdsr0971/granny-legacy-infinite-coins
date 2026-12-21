@@ -45,11 +45,26 @@ namespace GrannyLegacyTrainer
     // be closed when activating, then launched, so it reads the new value
     // at start instead of overwriting it from its in-memory copy on exit.
     //
-    // Health + ammo are runtime fields in the game (Health / AmmoAmount
-    // in the metadata), not PlayerPrefs, so there is no fixed address to
-    // write from outside. Num 3 / Num 4 are guided memory scans: type the
-    // value you see in game, Scan, change it in game, type the new value,
-    // Next Scan, then Freeze. Experimental until tested on Reza's PC.
+    // Health + ammo (v2.4, from disassembling Reza's GameAssembly.dll):
+    // the player has NO health pool in this game. "Health" in the
+    // metadata belongs to AI_Slendrina, PickRay.HP is a HandlePuzzles
+    // reference, and death is scripted: PlayerStatus.GrannyCaughtYou /
+    // GrandpaCaughtYou / MomDeath / KnockDeath / NormalDeath (all void)
+    // set PlayerStatus.Killed (+0xA9) and start the death sequence.
+    // Num 3 is therefore a real god mode: AOB-scan GameAssembly.dll for
+    // those exact death/damage method prologues (verified unique in the
+    // 1.8.2 binary) and patch the first byte to RET, restoring the
+    // original byte when toggled off.
+    // Ammo is PickRay.AmmoAmount, a float at PickRay+0x128 holding
+    // 0 / 1 / 2 shells. PickRay.Update decrements it with
+    // subss/movss [rbx+0x128] at exactly two sites, and the shoot branch
+    // only fires when AmmoAmount is exactly 1 or 2, so freezing it to
+    // 999 would break shooting. Num 4 NOPs both decrement stores and
+    // freezes the live PickRay instance's AmmoAmount to 2. The instance
+    // is found by scanning the heap for an object whose klass pointer
+    // lies in GameAssembly's .data and whose PickRay fields (pointers,
+    // floats, bools at the offsets below) all validate - no typed-value
+    // guessing like the old guided scan.
     internal sealed class TrainerForm : Form
     {
         // "Coins" is a PlayerPrefs float; Unity stores floats on Windows
@@ -67,11 +82,8 @@ namespace GrannyLegacyTrainer
         private readonly Label _status;
         private readonly TextBox _folderBox;
         private readonly TextBox _logBox;
-        private readonly TextBox _healthBox;
-        private readonly TextBox _ammoBox;
         private readonly Timer _freezeTimer;
-        private readonly MemoryCheat _health = new MemoryCheat("Health");
-        private readonly MemoryCheat _ammo = new MemoryCheat("Ammo");
+        private readonly GamePatcher _patcher = new GamePatcher();
         private bool _gameWasRunning;
 
         [DllImport("user32.dll")]
@@ -82,7 +94,7 @@ namespace GrannyLegacyTrainer
         public TrainerForm()
         {
             Text = "Granny Legacy v1.8.2 Trainer";
-            Width = 580; Height = 760;
+            Width = 580; Height = 730;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(18, 18, 22);
             ForeColor = Color.White;
@@ -99,7 +111,7 @@ namespace GrannyLegacyTrainer
             });
             Controls.Add(new Label
             {
-                Text = "Trainer Version: v2.3  |  Game Version: v1.8.2  |  Credit: Samdsr0971",
+                Text = "Trainer Version: v2.4  |  Game Version: v1.8.2  |  Credit: Samdsr0971",
                 AutoSize = true, Location = new Point(24, 54),
                 ForeColor = Color.FromArgb(170, 170, 170),
                 Font = new Font("Segoe UI", 9.5f)
@@ -109,8 +121,8 @@ namespace GrannyLegacyTrainer
             {
                 "Num 1 - Infinite Coins (999,999)",
                 "Num 2 - All Shop Options Bought (Grandpa, Extras, ...)",
-                "Num 3 - Infinite Health (guided scan, experimental)",
-                "Num 4 - Infinite Ammo (guided scan, experimental)",
+                "Num 3 - Infinite Health (God Mode, no death)",
+                "Num 4 - Infinite Ammo (Shotgun shells = 2)",
                 "Num 5 - Unlock Everything (Coins + Shop + Skins)"
             };
             for (int i = 0; i < features.Length; i++)
@@ -135,34 +147,33 @@ namespace GrannyLegacyTrainer
                     Log("Num " + (index + 1) + (b.Checked ? " ON" : " OFF") +
                         " - " + features[index]);
                     if (index <= 1 || index == 4) Activate(false);
+                    if (index == 2 || index == 3)
+                        _patcher.Apply(_toggles[2].Checked,
+                                       _toggles[3].Checked, Log);
                 };
                 _toggles[i] = chip;
                 Controls.Add(chip);
             }
 
-            // Guided scan rows for health / ammo.
-            _healthBox = AddScanRow("Health value:", 282, _health);
-            _ammoBox = AddScanRow("Ammo value:", 322, _ammo);
-
-            var activate = MakeButton("Activate Trainer", 24, 368, 200);
+            var activate = MakeButton("Activate Trainer", 24, 282, 200);
             activate.BackColor = Color.FromArgb(255, 193, 7);
             activate.ForeColor = Color.Black;
             activate.Font = new Font("Segoe UI", 12f, FontStyle.Bold);
             activate.Click += (s, e) => Activate(true);
             Controls.Add(activate);
 
-            var launch = MakeButton("Launch Game", 238, 368, 160);
+            var launch = MakeButton("Launch Game", 238, 282, 160);
             launch.Click += (s, e) => LaunchGame();
             Controls.Add(launch);
 
             _folderBox = new TextBox
             {
-                Location = new Point(24, 424), Width = 380, Height = 28,
+                Location = new Point(24, 338), Width = 380, Height = 28,
                 BackColor = Color.FromArgb(32, 32, 40), ForeColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle
             };
             Controls.Add(_folderBox);
-            var browse = MakeButton("Browse...", 416, 422, 128);
+            var browse = MakeButton("Browse...", 416, 336, 128);
             browse.Height = 32;
             browse.Click += (s, e) =>
             {
@@ -175,7 +186,7 @@ namespace GrannyLegacyTrainer
             {
                 Text = "Game not found, trainer is waiting.",
                 AutoSize = false, Width = 520, Height = 44,
-                Location = new Point(24, 464),
+                Location = new Point(24, 378),
                 ForeColor = Color.FromArgb(220, 220, 220)
             };
             Controls.Add(_status);
@@ -183,13 +194,13 @@ namespace GrannyLegacyTrainer
             Controls.Add(new Label
             {
                 Text = "LOG - Granny-Trainer.log on Desktop",
-                AutoSize = true, Location = new Point(24, 512),
+                AutoSize = true, Location = new Point(24, 426),
                 ForeColor = Color.FromArgb(255, 193, 7),
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
             });
             _logBox = new TextBox
             {
-                Location = new Point(24, 536), Width = 520, Height = 150,
+                Location = new Point(24, 450), Width = 520, Height = 236,
                 Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
                 BackColor = Color.FromArgb(10, 10, 12),
                 ForeColor = Color.FromArgb(195, 255, 0),
@@ -200,7 +211,7 @@ namespace GrannyLegacyTrainer
 
             string found = FindGameFolder();
             if (found != null) _folderBox.Text = found;
-            Log("Trainer v2.3 started. Game folder: " +
+            Log("Trainer v2.4 started. Game folder: " +
                 (found ?? "not found yet"));
 
             for (int i = 0; i < 5; i++)
@@ -208,14 +219,16 @@ namespace GrannyLegacyTrainer
             FormClosed += (s, e) =>
             {
                 for (int i = 0; i < 5; i++) UnregisterHotKey(Handle, i + 1);
+                _patcher.RestoreAll(Log);
             };
 
-            // Freeze loop: keep coins/shop written, keep scanned
-            // health/ammo values pinned, watch for the game process.
-            _freezeTimer = new Timer { Interval = 1000 };
+            // Freeze loop: keep coins/shop written, keep god-mode /
+            // ammo patches applied (also after a game restart), watch
+            // for the game process.
+            _freezeTimer = new Timer { Interval = 500 };
             _freezeTimer.Tick += (s, e) =>
             {
-                bool running = MemoryCheat.FindGameProcess() != null;
+                bool running = GamePatcher.FindGameProcess() != null;
                 if (running != _gameWasRunning)
                 {
                     _gameWasRunning = running;
@@ -228,47 +241,11 @@ namespace GrannyLegacyTrainer
                 if (_toggles[0].Checked || _toggles[1].Checked ||
                     _toggles[4].Checked)
                     Activate(false);
-                if (_toggles[2].Checked) _health.FreezeTick(Log);
-                if (_toggles[3].Checked) _ammo.FreezeTick(Log);
+                if (running && (_toggles[2].Checked || _toggles[3].Checked))
+                    _patcher.Apply(_toggles[2].Checked,
+                                   _toggles[3].Checked, Log);
             };
             _freezeTimer.Start();
-        }
-
-        private TextBox AddScanRow(string label, int y, MemoryCheat cheat)
-        {
-            Controls.Add(new Label
-            {
-                Text = label, AutoSize = true, Location = new Point(24, y + 4),
-                ForeColor = Color.FromArgb(220, 220, 220)
-            });
-            var box = new TextBox
-            {
-                Location = new Point(140, y), Width = 80, Height = 28,
-                BackColor = Color.FromArgb(32, 32, 40), ForeColor = Color.White,
-                BorderStyle = BorderStyle.FixedSingle
-            };
-            Controls.Add(box);
-            var scan = MakeButton("Scan", 232, y - 2, 90);
-            scan.Height = 32;
-            scan.Click += (s, e) => cheat.Scan(box.Text, Log);
-            Controls.Add(scan);
-            var next = MakeButton("Next Scan", 332, y - 2, 110);
-            next.Height = 32;
-            next.Click += (s, e) => cheat.NextScan(box.Text, Log);
-            Controls.Add(next);
-            var freeze = MakeButton("Freeze", 452, y - 2, 92);
-            freeze.Height = 32;
-            freeze.Click += (s, e) =>
-            {
-                cheat.FreezeValue = box.Text;
-                cheat.Frozen = true;
-                int toggle = cheat == _health ? 2 : 3;
-                _toggles[toggle].Checked = true;
-                Log(cheat.Name + " freeze ON at " + box.Text +
-                    " (" + cheat.CandidateCount + " addresses)");
-            };
-            Controls.Add(freeze);
-            return box;
         }
 
         protected override void WndProc(ref Message m)
@@ -531,25 +508,82 @@ namespace GrannyLegacyTrainer
         }
     }
 
-    // Guided memory scan for one runtime value (health or ammo).
-    // Scan finds every int32/float32 equal to the typed value in the
-    // game's writable memory, Next Scan keeps only addresses that now
-    // hold the new typed value, Freeze keeps writing the value back.
-    // Freeze refuses to run with too many candidates, so a bad scan
-    // cannot scribble over the whole game.
-    internal sealed class MemoryCheat
+    // God mode + infinite ammo by patching GameAssembly.dll in the
+    // running game (external, FLiNG style). Signatures are the exact
+    // method prologues from Reza's Granny Legacy 1.8.2 GameAssembly.dll,
+    // each verified to occur exactly once in that binary. If a signature
+    // is not found exactly once (different game version), that patch is
+    // skipped and logged - never guessed.
+    internal sealed class GamePatcher
     {
-        public string Name { get; private set; }
-        public string FreezeValue;
-        public bool Frozen;
-        public int CandidateCount { get { return _candidates.Count; } }
+        private sealed class Patch
+        {
+            public string Name;
+            public byte[] Signature;
+            public int PatchOffset;      // byte to overwrite, from match
+            public byte[] PatchBytes;
+            public long Address;         // live address, 0 = not applied
+            public byte[] Original;
+        }
 
-        private const int MaxFreezeCandidates = 50;
-        private readonly List<long> _candidates = new List<long>();
-        private readonly List<bool> _isFloat = new List<bool>();
-        private int _processId;
+        private static byte[] Hex(string hex)
+        {
+            var bytes = new byte[hex.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+                bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            return bytes;
+        }
 
-        public MemoryCheat(string name) { Name = name; }
+        // Player death is scripted (no health pool): these void methods
+        // are the death/damage entry points. RET at the first byte makes
+        // the catch / knock / mom / spider death simply not happen.
+        private readonly Patch[] _healthPatches =
+        {
+            new Patch { Name = "PlayerStatus.MomDeath",
+                Signature = Hex("40574883ec20803d4780a90000488bf9") },
+            new Patch { Name = "PlayerStatus.GrannyCaughtYou",
+                Signature = Hex("40534883ec2080b9a900000000488bd97560488b") },
+            new Patch { Name = "PlayerStatus.GrannyCaughtYouBed",
+                Signature = Hex("40574883ec2080b9a900000000488bf90f85b5000000803d9d87a900") },
+            new Patch { Name = "PlayerStatus.GrandpaCaughtYou",
+                Signature = Hex("40534883ec2080b9a900000000488bd9755d33d2") },
+            new Patch { Name = "PlayerStatus.GrandpaCaughtYouBed",
+                Signature = Hex("40574883ec2080b9a900000000488bf90f85b5000000803dfd88a900") },
+            new Patch { Name = "PlayerStatus.KnockDeath",
+                Signature = Hex("40574883ec60803d4986a90000488bf9") },
+            new Patch { Name = "PlayerStatus.NormalDeath",
+                Signature = Hex("40574883ec60803d1a7da90000488bf9") },
+            new Patch { Name = "AI_MomSpider.MomCaughtPlayer",
+                Signature = Hex("40574883ec20803db368b00000488bf9") },
+            new Patch { Name = "SpiderWall.DeathInitiates",
+                Signature = Hex("40534883ec20488bd9488b49604885c9") },
+            new Patch { Name = "PickRay.DeathAction",
+                Signature = Hex("40534883ec2033d2488bd9e8c0f9ffff") },
+            new Patch { Name = "PlayerStatus.DamageFeet",
+                Signature = Hex("48895c2408574883ec40488bb9b00000") },
+            new Patch { Name = "PlayerStatus.DamageSpider",
+                Signature = Hex("4883ec28488b89980000004885c97426") },
+        };
+
+        // PickRay.Update: movss xmm0,[rbx+0x128] / mov rcx,[rbx+0x250] /
+        // subss xmm0,xmm6 (xmm6 = 1.0) / movss [rbx+0x128],xmm0.
+        // Exactly two sites (AmmoAmount == 1 and == 2 branches). NOP the
+        // 8-byte store so the shell count never drops.
+        private readonly Patch _ammoPatch = new Patch
+        {
+            Name = "PickRay.AmmoAmount decrement x2",
+            Signature = Hex("f30f108328010000488b8b50020000f30f5cc6f30f118328010000"),
+            PatchOffset = 20,
+            PatchBytes = new byte[] { 0x90, 0x90, 0x90, 0x90,
+                                      0x90, 0x90, 0x90, 0x90 }
+        };
+
+        private int _patchedPid;
+        private long _moduleBase;
+        private int _moduleSize;
+        private long _pickRay;       // live PickRay instance, 0 = unknown
+        private DateTime _nextScan = DateTime.MinValue;
+        private bool _ammoSearchLogged;
 
         public static Process FindGameProcess()
         {
@@ -563,154 +597,422 @@ namespace GrannyLegacyTrainer
             return null;
         }
 
-        private IntPtr OpenGame()
+        public void Apply(bool godMode, bool infiniteAmmo,
+                          Action<string> log)
         {
-            Process p = FindGameProcess();
-            if (p == null) return IntPtr.Zero;
-            _processId = p.Id;
-            IntPtr handle = OpenProcess(
-                ProcessAccess.QueryInformation | ProcessAccess.VmRead |
-                ProcessAccess.VmWrite | ProcessAccess.VmOperation,
-                false, p.Id);
-            p.Dispose();
-            return handle;
-        }
-
-        public void Scan(string text, Action<string> log)
-        {
-            double value;
-            if (!double.TryParse(text, out value))
+            Process game = FindGameProcess();
+            if (game == null)
             {
-                log(Name + " scan: type the value you see in game first.");
-                return;
-            }
-            IntPtr handle = OpenGame();
-            if (handle == IntPtr.Zero)
-            {
-                log(Name + " scan: game is not running.");
-                return;
-            }
-            _candidates.Clear();
-            _isFloat.Clear();
-            try
-            {
-                long address = 0;
-                MemoryBasicInformation mbi;
-                while (VirtualQueryEx(handle, new IntPtr(address), out mbi,
-                           Marshal.SizeOf(typeof(MemoryBasicInformation))) != 0)
+                if (_patchedPid != 0)
                 {
-                    long regionSize = mbi.RegionSize.ToInt64();
-                    if (regionSize <= 0) break;
-                    bool committed = mbi.State == MemCommit;
-                    bool writable = (mbi.Protect & PageReadWrite) != 0 ||
-                                    (mbi.Protect & PageExecuteReadWrite) != 0;
-                    bool priv = mbi.Type == MemPrivate;
-                    if (committed && writable && priv && regionSize < 512L * 1024 * 1024)
-                        ScanRegion(handle, mbi.BaseAddress.ToInt64(),
-                                   regionSize, value);
-                    address = mbi.BaseAddress.ToInt64() + regionSize;
-                    if (address <= 0) break;
+                    // Game closed: patches died with it.
+                    _patchedPid = 0;
+                    _pickRay = 0;
+                    foreach (Patch p in _healthPatches) p.Address = 0;
+                    _ammoPatch.Address = 0;
                 }
-            }
-            finally { CloseHandle(handle); }
-            log(Name + " scan for " + text + ": " + _candidates.Count +
-                " candidates. Change it in game, type the new value, " +
-                "press Next Scan.");
-        }
-
-        private void ScanRegion(IntPtr handle, long baseAddress, long size,
-                                double value)
-        {
-            byte[] buffer = new byte[size];
-            IntPtr read;
-            if (!ReadProcessMemory(handle, new IntPtr(baseAddress), buffer,
-                                   new IntPtr(size), out read)) return;
-            long got = read.ToInt64();
-            int intValue = (int)value;
-            float floatValue = (float)value;
-            for (long i = 0; i + 4 <= got; i += 4)
-            {
-                if (BitConverter.ToInt32(buffer, (int)i) == intValue &&
-                    value == intValue)
-                {
-                    _candidates.Add(baseAddress + i);
-                    _isFloat.Add(false);
-                }
-                else if (BitConverter.ToSingle(buffer, (int)i) == floatValue)
-                {
-                    _candidates.Add(baseAddress + i);
-                    _isFloat.Add(true);
-                }
-                if (_candidates.Count > 200000) return;
-            }
-        }
-
-        public void NextScan(string text, Action<string> log)
-        {
-            double value;
-            if (!double.TryParse(text, out value) || _candidates.Count == 0)
-            {
-                log(Name + " next scan: run Scan first, then type the new value.");
                 return;
             }
-            IntPtr handle = OpenGame();
-            if (handle == IntPtr.Zero)
+            using (game)
             {
-                log(Name + " next scan: game is not running.");
-                return;
-            }
-            var kept = new List<long>();
-            var keptFloat = new List<bool>();
-            byte[] buffer = new byte[4];
-            try
-            {
-                for (int i = 0; i < _candidates.Count; i++)
+                IntPtr handle = OpenProcess(
+                    ProcessAccess.QueryInformation | ProcessAccess.VmRead |
+                    ProcessAccess.VmWrite | ProcessAccess.VmOperation,
+                    false, game.Id);
+                if (handle == IntPtr.Zero)
                 {
-                    IntPtr read;
-                    if (!ReadProcessMemory(handle, new IntPtr(_candidates[i]),
-                                           buffer, new IntPtr(4), out read))
-                        continue;
-                    bool match = _isFloat[i]
-                        ? BitConverter.ToSingle(buffer, 0) == (float)value
-                        : BitConverter.ToInt32(buffer, 0) == (int)value;
-                    if (match)
+                    log("Health/Ammo: cannot open game process, " +
+                        "run the trainer as administrator.");
+                    return;
+                }
+                try
+                {
+                    if (_patchedPid != game.Id)
                     {
-                        kept.Add(_candidates[i]);
-                        keptFloat.Add(_isFloat[i]);
+                        _patchedPid = game.Id;
+                        _pickRay = 0;
+                        foreach (Patch p in _healthPatches) p.Address = 0;
+                        _ammoPatch.Address = 0;
+                        if (!FindModule(game, log)) return;
+                    }
+                    if (godMode)
+                    {
+                        foreach (Patch p in _healthPatches)
+                            ApplyPatch(handle, p, new byte[] { 0xC3 },
+                                       1, log);
+                    }
+                    else
+                    {
+                        foreach (Patch p in _healthPatches)
+                            RestorePatch(handle, p, log);
+                    }
+                    if (infiniteAmmo)
+                    {
+                        ApplyAmmoPatch(handle, log);
+                        FreezeAmmo(handle, log);
+                    }
+                    else
+                    {
+                        RestorePatch(handle, _ammoPatch, log);
+                        _pickRay = 0;
+                    }
+                }
+                finally { CloseHandle(handle); }
+            }
+        }
+
+        public void RestoreAll(Action<string> log)
+        {
+            Process game = FindGameProcess();
+            if (game == null) return;
+            using (game)
+            {
+                IntPtr handle = OpenProcess(
+                    ProcessAccess.QueryInformation | ProcessAccess.VmRead |
+                    ProcessAccess.VmWrite | ProcessAccess.VmOperation,
+                    false, game.Id);
+                if (handle == IntPtr.Zero) return;
+                try
+                {
+                    foreach (Patch p in _healthPatches)
+                        RestorePatch(handle, p, log);
+                    RestorePatch(handle, _ammoPatch, log);
+                }
+                finally { CloseHandle(handle); }
+            }
+        }
+
+        private bool FindModule(Process game, Action<string> log)
+        {
+            try
+            {
+                foreach (ProcessModule m in game.Modules)
+                {
+                    if (string.Equals(m.ModuleName, "GameAssembly.dll",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        _moduleBase = m.BaseAddress.ToInt64();
+                        _moduleSize = m.ModuleMemorySize;
+                        log("GameAssembly.dll at 0x" +
+                            _moduleBase.ToString("X") + " size 0x" +
+                            _moduleSize.ToString("X"));
+                        return true;
                     }
                 }
             }
-            finally { CloseHandle(handle); }
-            _candidates.Clear(); _candidates.AddRange(kept);
-            _isFloat.Clear(); _isFloat.AddRange(keptFloat);
-            log(Name + " next scan for " + text + ": " + _candidates.Count +
-                " candidates left." +
-                (_candidates.Count <= MaxFreezeCandidates
-                    ? " Press Freeze."
-                    : " Change it again and Next Scan once more."));
+            catch (Exception ex)
+            {
+                log("Health/Ammo: module list failed (" + ex.Message +
+                    "), run the trainer as administrator.");
+                return false;
+            }
+            log("Health/Ammo: GameAssembly.dll not loaded yet, waiting.");
+            _patchedPid = 0;
+            return false;
         }
 
-        public void FreezeTick(Action<string> log)
+        // Read the whole module once per patch search. The module is
+        // ~16 MB, this only runs until every patch is applied.
+        private byte[] ReadModule(IntPtr handle)
         {
-            if (!Frozen || _candidates.Count == 0 ||
-                _candidates.Count > MaxFreezeCandidates) return;
-            double value;
-            if (!double.TryParse(FreezeValue, out value)) return;
-            IntPtr handle = OpenGame();
-            if (handle == IntPtr.Zero) return;
-            try
+            var data = new byte[_moduleSize];
+            int done = 0;
+            while (done < _moduleSize)
             {
-                for (int i = 0; i < _candidates.Count; i++)
+                int chunk = Math.Min(1024 * 1024, _moduleSize - done);
+                var buffer = new byte[chunk];
+                IntPtr read;
+                if (!ReadProcessMemory(handle,
+                        new IntPtr(_moduleBase + done), buffer,
+                        new IntPtr(chunk), out read) ||
+                    read.ToInt64() == 0)
+                    break;
+                Array.Copy(buffer, 0, data, done, (int)read.ToInt64());
+                done += (int)read.ToInt64();
+            }
+            return data;
+        }
+
+        private static List<long> FindAll(byte[] data, byte[] signature)
+        {
+            var hits = new List<long>();
+            for (int i = 0; i + signature.Length <= data.Length; i++)
+            {
+                if (data[i] != signature[0]) continue;
+                bool match = true;
+                for (int j = 1; j < signature.Length; j++)
+                    if (data[i + j] != signature[j]) { match = false; break; }
+                if (match) hits.Add(i);
+            }
+            return hits;
+        }
+
+        private void ApplyPatch(IntPtr handle, Patch patch,
+                                byte[] patchBytes, int expectedHits,
+                                Action<string> log)
+        {
+            if (patch.Address != 0) return;
+            byte[] module = ReadModule(handle);
+            List<long> hits = FindAll(module, patch.Signature);
+            if (hits.Count != expectedHits)
+            {
+                log("Health/Ammo: " + patch.Name + " signature found " +
+                    hits.Count + "x (expected " + expectedHits +
+                    "), skipped. Game version may differ from 1.8.2.");
+                patch.Address = -1; // do not rescan every tick
+                return;
+            }
+            long address = _moduleBase + hits[0] + patch.PatchOffset;
+            patch.Original = new byte[patchBytes.Length];
+            Array.Copy(module, hits[0] + patch.PatchOffset,
+                       patch.Original, 0, patchBytes.Length);
+            if (WriteCode(handle, address, patchBytes))
+            {
+                patch.Address = address;
+                log("PATCHED " + patch.Name + " at GameAssembly+0x" +
+                    (hits[0] + patch.PatchOffset).ToString("X"));
+            }
+            else
+            {
+                log("Health/Ammo: write failed for " + patch.Name +
+                    ", run the trainer as administrator.");
+                patch.Address = -1;
+            }
+        }
+
+        private void ApplyAmmoPatch(IntPtr handle, Action<string> log)
+        {
+            if (_ammoPatch.Address != 0) return;
+            byte[] module = ReadModule(handle);
+            List<long> hits = FindAll(module, _ammoPatch.Signature);
+            if (hits.Count != 2)
+            {
+                log("Ammo: decrement signature found " + hits.Count +
+                    "x (expected 2), skipped.");
+                _ammoPatch.Address = -1;
+                return;
+            }
+            _ammoPatch.Original = new byte[_ammoPatch.PatchBytes.Length];
+            Array.Copy(module, hits[0] + _ammoPatch.PatchOffset,
+                       _ammoPatch.Original, 0,
+                       _ammoPatch.PatchBytes.Length);
+            foreach (long hit in hits)
+            {
+                long address = _moduleBase + hit + _ammoPatch.PatchOffset;
+                if (WriteCode(handle, address, _ammoPatch.PatchBytes))
+                    log("PATCHED ammo decrement at GameAssembly+0x" +
+                        (hit + _ammoPatch.PatchOffset).ToString("X"));
+            }
+            // Remember the first site; restore writes both back by
+            // rescanning for the NOPed pattern is fragile, so store the
+            // second address in Original's companion field via Address2.
+            _ammoPatch.Address = _moduleBase + hits[0] +
+                                 _ammoPatch.PatchOffset;
+            _ammoSecondSite = _moduleBase + hits[1] +
+                              _ammoPatch.PatchOffset;
+        }
+
+        private long _ammoSecondSite;
+
+        private void RestorePatch(IntPtr handle, Patch patch,
+                                  Action<string> log)
+        {
+            if (patch.Address <= 0 || patch.Original == null)
+            {
+                patch.Address = 0;
+                return;
+            }
+            WriteCode(handle, patch.Address, patch.Original);
+            if (patch == _ammoPatch && _ammoSecondSite != 0)
+            {
+                WriteCode(handle, _ammoSecondSite, patch.Original);
+                _ammoSecondSite = 0;
+            }
+            log("RESTORED " + patch.Name);
+            patch.Address = 0;
+        }
+
+        private bool WriteCode(IntPtr handle, long address, byte[] bytes)
+        {
+            uint oldProtect;
+            if (!VirtualProtectEx(handle, new IntPtr(address),
+                    new IntPtr(bytes.Length), PageExecuteReadWrite,
+                    out oldProtect))
+                return false;
+            IntPtr written;
+            bool ok = WriteProcessMemory(handle, new IntPtr(address),
+                                         bytes, new IntPtr(bytes.Length),
+                                         out written) &&
+                      written.ToInt64() == bytes.Length;
+            uint ignored;
+            VirtualProtectEx(handle, new IntPtr(address),
+                             new IntPtr(bytes.Length), oldProtect,
+                             out ignored);
+            FlushInstructionCache(handle, new IntPtr(address),
+                                  new IntPtr(bytes.Length));
+            return ok;
+        }
+
+        // ---- PickRay instance + AmmoAmount freeze -------------------
+        // PickRay field offsets (1.8.2, verified in PickRay.Update):
+        //   +0x20 Button, +0x28 Ring, +0x30 Drop1, +0x38 Player (refs)
+        //   +0x40 RaycastDis, +0x44 RaycastCheckItemDis (floats)
+        //   +0x48 CanDropDis (bool), +0x50 DropP (ref)
+        //   +0x88 PlayerStatus, +0x98 WJ (refs)
+        //   +0xD0 ShootSpeed (float), +0xD8 ShootCB1, +0xE0 ShootB1
+        //   +0xE8 ImpactS1, +0xEC Gun1RayDistance (floats)
+        //   +0xF0 RayShoot1 (ref), +0xF8 LoadedGun (bool)
+        //   +0x100 ShootB2, +0x110 MuzzleFront, +0x118 Gun2RayDistance
+        //   +0x120 RayShoot2 (ref), +0x128 AmmoAmount (float 0/1/2)
+        //   +0x130 ShotgunHandMain, +0x220 AmmoUI1, +0x228 AmmoUI2,
+        //   +0x250 (ref), +0x4D0/+0x4D1 buttonClicked(2) (bools),
+        //   +0x4D8 HP = HandlePuzzles (ref)
+        private const int AmmoOffset = 0x128;
+
+        private void FreezeAmmo(IntPtr handle, Action<string> log)
+        {
+            if (_pickRay != 0 && !ValidatePickRay(handle, _pickRay))
+                _pickRay = 0;
+            if (_pickRay == 0)
+            {
+                if (DateTime.Now < _nextScan) return;
+                _nextScan = DateTime.Now.AddSeconds(3);
+                _pickRay = FindPickRay(handle);
+                if (_pickRay == 0)
                 {
-                    byte[] bytes = _isFloat[i]
-                        ? BitConverter.GetBytes((float)value)
-                        : BitConverter.GetBytes((int)value);
-                    IntPtr written;
-                    WriteProcessMemory(handle, new IntPtr(_candidates[i]),
-                                       bytes, new IntPtr(4), out written);
+                    if (!_ammoSearchLogged)
+                    {
+                        _ammoSearchLogged = true;
+                        log("Ammo: PickRay not found yet " +
+                            "(start a run in game, then it freezes to 2).");
+                    }
+                    return;
+                }
+                _ammoSearchLogged = false;
+                log("Ammo: PickRay instance at 0x" +
+                    _pickRay.ToString("X") +
+                    ", AmmoAmount frozen to 2.");
+            }
+            byte[] two = BitConverter.GetBytes(2.0f);
+            IntPtr written;
+            WriteProcessMemory(handle, new IntPtr(_pickRay + AmmoOffset),
+                               two, new IntPtr(4), out written);
+        }
+
+        private bool ReadBytes(IntPtr handle, long address, byte[] buffer)
+        {
+            IntPtr read;
+            return ReadProcessMemory(handle, new IntPtr(address), buffer,
+                                     new IntPtr(buffer.Length), out read) &&
+                   read.ToInt64() == buffer.Length;
+        }
+
+        private bool IsKlassPointer(long value)
+        {
+            // Managed klass pointers live in GameAssembly .data
+            // (RVA 0xBF9000..0xF89844 in 1.8.2).
+            return value >= _moduleBase + 0xBF9000 &&
+                   value < _moduleBase + 0xF90000;
+        }
+
+        private bool ValidatePickRay(IntPtr handle, long address)
+        {
+            var data = new byte[0x4E0];
+            if (!ReadBytes(handle, address, data)) return false;
+            return ValidatePickRayBytes(data);
+        }
+
+        private bool ValidatePickRayBytes(byte[] d)
+        {
+            long klass = BitConverter.ToInt64(d, 0);
+            if (!IsKlassPointer(klass)) return false;
+            float ammo = BitConverter.ToSingle(d, AmmoOffset);
+            if (ammo != 0f && ammo != 1f && ammo != 2f) return false;
+            int[] refOffsets = { 0x20, 0x28, 0x30, 0x38, 0x50, 0x88,
+                                 0x98, 0xD8, 0xE0, 0xF0, 0x100, 0x110,
+                                 0x120, 0x130, 0x220, 0x228, 0x250,
+                                 0x4D8 };
+            int validRefs = 0;
+            foreach (int off in refOffsets)
+            {
+                long ptr = BitConverter.ToInt64(d, off);
+                if (ptr >= 0x10000 && ptr <= 0x7FFFFFFFFFFF) validRefs++;
+                else if (ptr != 0) return false;
+            }
+            if (validRefs < 14) return false;
+            int[] floatOffsets = { 0x40, 0x44, 0xD0, 0xE8, 0xEC, 0x118 };
+            int positiveFloats = 0;
+            foreach (int off in floatOffsets)
+            {
+                float v = BitConverter.ToSingle(d, off);
+                if (float.IsNaN(v) || v < 0f || v > 1000f) return false;
+                if (v > 0f) positiveFloats++;
+            }
+            if (positiveFloats < 3) return false;
+            int[] boolOffsets = { 0x48, 0xF8, 0x4D0, 0x4D1 };
+            foreach (int off in boolOffsets)
+                if (d[off] > 1) return false;
+            return true;
+        }
+
+        private long FindPickRay(IntPtr handle)
+        {
+            long address = 0;
+            MemoryBasicInformation mbi;
+            while (VirtualQueryEx(handle, new IntPtr(address), out mbi,
+                       Marshal.SizeOf(typeof(MemoryBasicInformation))) != 0)
+            {
+                long regionSize = mbi.RegionSize.ToInt64();
+                if (regionSize <= 0) break;
+                long baseAddress = mbi.BaseAddress.ToInt64();
+                bool committed = mbi.State == MemCommit;
+                bool writable = (mbi.Protect & PageReadWrite) != 0 ||
+                                (mbi.Protect & PageExecuteReadWrite) != 0;
+                bool priv = mbi.Type == MemPrivate;
+                if (committed && writable && priv &&
+                    regionSize >= 0x4E0 &&
+                    regionSize < 512L * 1024 * 1024)
+                {
+                    long found = ScanRegionForPickRay(handle, baseAddress,
+                                                      regionSize);
+                    if (found != 0) return found;
+                }
+                address = baseAddress + regionSize;
+                if (address <= 0) break;
+            }
+            return 0;
+        }
+
+        private long ScanRegionForPickRay(IntPtr handle, long baseAddress,
+                                          long size)
+        {
+            const int chunkSize = 1024 * 1024;
+            var buffer = new byte[chunkSize + 0x4E0];
+            for (long offset = 0; offset + 0x4E0 <= size; offset += chunkSize)
+            {
+                int want = (int)Math.Min(buffer.Length, size - offset);
+                var part = new byte[want];
+                IntPtr read;
+                if (!ReadProcessMemory(handle,
+                        new IntPtr(baseAddress + offset), part,
+                        new IntPtr(want), out read) ||
+                    read.ToInt64() < 0x4E0)
+                    continue;
+                int got = (int)read.ToInt64();
+                for (int i = 0; i + 0x4E0 <= got; i += 8)
+                {
+                    long klass = BitConverter.ToInt64(part, i);
+                    if (!IsKlassPointer(klass)) continue;
+                    float ammo = BitConverter.ToSingle(part,
+                                                       i + AmmoOffset);
+                    if (ammo != 0f && ammo != 1f && ammo != 2f) continue;
+                    var candidate = new byte[0x4E0];
+                    Array.Copy(part, i, candidate, 0, 0x4E0);
+                    if (ValidatePickRayBytes(candidate))
+                        return baseAddress + offset + i;
                 }
             }
-            finally { CloseHandle(handle); }
+            return 0;
         }
 
         private const uint MemCommit = 0x1000;
@@ -752,6 +1054,15 @@ namespace GrannyLegacyTrainer
             IntPtr baseAddress, byte[] buffer, IntPtr size, out IntPtr read);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool WriteProcessMemory(IntPtr process,
-            IntPtr baseAddress, byte[] buffer, IntPtr size, out IntPtr written);
+            IntPtr baseAddress, byte[] buffer, IntPtr size,
+            out IntPtr written);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool VirtualProtectEx(IntPtr process,
+            IntPtr address, IntPtr size, uint newProtect,
+            out uint oldProtect);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool FlushInstructionCache(IntPtr process,
+            IntPtr baseAddress, IntPtr size);
     }
+
 }

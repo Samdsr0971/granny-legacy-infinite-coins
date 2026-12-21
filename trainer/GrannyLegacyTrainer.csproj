@@ -5,8 +5,8 @@
     <AssemblyName>GrannyLegacyTrainer</AssemblyName>
     <RootNamespace>GrannyLegacyTrainer</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>2.3.0</Version>
-    <FileVersion>2.3.0.0</FileVersion>
+    <Version>2.4.0</Version>
+    <FileVersion>2.4.0.0</FileVersion>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <ApplicationIcon>trainer.ico</ApplicationIcon>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
