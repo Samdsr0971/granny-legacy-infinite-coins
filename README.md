@@ -80,3 +80,27 @@ time by `trainer/fetch-offline-deps.ps1`) and seeded into
 `MelonLoader/Dependencies/Il2CppAssemblyGenerator/`, with `Config.cfg`
 versions pre-written and `force_offline_generation = true`, so first
 launch needs no GitHub download. In-game features still need Reza's test.
+
+## v2.1 — ترینر کامل مثل FLiNG / Full FLiNG-style trainer
+
+یک EXE کوچک، بدون MelonLoader و بدون دانلود، با منوی شیک تیره/طلایی،
+آیکون، وضعیت waiting/activated و لاگ (`Granny-Trainer.log` روی دسکتاپ):
+
+- **Num 1** — سکه بی‌نهایت (999,999، فریز با تایمر)
+- **Num 2** — همه گزینه‌های فروشگاه خریده‌شده
+- **Num 3** — خون بی‌نهایت (اسکن هدایت‌شده حافظه، آزمایشی)
+- **Num 4** — تیر بی‌نهایت (اسکن هدایت‌شده حافظه، آزمایشی)
+- **Num 5** — آنلاک همه‌چیز (سکه + فروشگاه + اسکین‌ها)
+
+سکه و فروشگاه از کلیدهای PlayerPrefs خود بازی (`Coins` و `*_BOUGHT`)
+نوشته می‌شوند. خون و تیر فیلد runtime بازی‌اند (`Health` / `AmmoAmount`)،
+پس برایشان اسکن هدایت‌شده گذاشته شده: مقدار داخل بازی را تایپ کن، Scan،
+در بازی تغییرش بده، مقدار جدید را تایپ کن، Next Scan، بعد Freeze.
+این دو گزینه هنوز روی PC رضا تست نشده‌اند.
+
+One small EXE, no MelonLoader, no downloads: Num 1 infinite coins,
+Num 2 all shop options bought, Num 3 infinite health and Num 4 infinite
+ammo (guided memory scan + freeze, experimental), Num 5 unlock
+everything. Coins/shop write the game's own PlayerPrefs keys; health and
+ammo are runtime fields, hence the guided scan. Not yet tested on
+Reza's PC.
