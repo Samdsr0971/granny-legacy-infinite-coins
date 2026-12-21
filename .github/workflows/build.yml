@@ -17,8 +17,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Build
+      - name: Build mod DLL
         run: dotnet build GrannyLegacyInfiniteCoins.csproj -c Release
+      - name: Build trainer EXE
+        run: dotnet build trainer/GrannyLegacyTrainer.csproj -c Release
       - name: Package
         shell: pwsh
         run: |
@@ -26,17 +28,20 @@ jobs:
           Copy-Item bin/Release/net472/GrannyLegacyInfiniteCoins.dll dist/Mods/
           Copy-Item README.md dist/
           Compress-Archive -Path dist/* -DestinationPath GrannyLegacyInfiniteCoins.zip -Force
-          Get-Item GrannyLegacyInfiniteCoins.zip, dist/Mods/GrannyLegacyInfiniteCoins.dll | Format-Table Name, Length
+          Copy-Item trainer/bin/Release/net472/GrannyLegacyTrainer.exe .
+          Get-Item GrannyLegacyTrainer.exe, GrannyLegacyInfiniteCoins.zip | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: GrannyLegacyInfiniteCoins
-          path: GrannyLegacyInfiniteCoins.zip
+          name: GrannyLegacyTrainer
+          path: |
+            GrannyLegacyTrainer.exe
+            GrannyLegacyInfiniteCoins.zip
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME GrannyLegacyInfiniteCoins.zip `
-            --title "Granny Legacy Infinite Coins $env:GITHUB_REF_NAME" `
-            --notes "MelonLoader mod: infinite coins for Granny Legacy PC. Copy the DLL into the game's Mods folder. Untested on the target PC yet - if coins do not change, send MelonLoader/Latest.log."
+          gh release create $env:GITHUB_REF_NAME GrannyLegacyTrainer.exe GrannyLegacyInfiniteCoins.zip `
+            --title "Granny Legacy Trainer $env:GITHUB_REF_NAME" `
+            --notes "Windows EXE trainer: run GrannyLegacyTrainer.exe, pick the game folder, click Install. Needs MelonLoader 0.7.3 on the game. Untested on the target PC yet - if coins do not change, send MelonLoader/Latest.log."
