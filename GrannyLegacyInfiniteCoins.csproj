@@ -10,6 +10,13 @@
     <RestoreEnable>True</RestoreEnable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The trainer EXE is its own project under trainer/; keep its sources
+         (WinForms) out of this mod DLL build. -->
+    <Compile Remove="trainer/**/*.cs" />
+    <None Remove="trainer/**/*" />
+    <Content Remove="trainer/**/*" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="LavaGang.MelonLoader" Version="0.7.3" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
