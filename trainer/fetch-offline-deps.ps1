@@ -5,6 +5,17 @@
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+# Get-FileHash is not available in the PowerShell host MSBuild launches on
+# the GitHub runner, so hash with .NET directly instead.
+function Get-Sha256Hex($path) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($path)
+        try { return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
+
 $files = @(
     @{ Name = 'MelonLoader.x64.zip'
        Url  = 'https://github.com/LavaGang/MelonLoader/releases/download/v0.7.3/MelonLoader.x64.zip'
@@ -26,11 +37,11 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 foreach ($f in $files) {
     $dest = Join-Path $stage $f.Name
     if (-not (Test-Path $dest) -or
-        (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower() -ne $f.Sha) {
+        (Get-Sha256Hex $dest) -ne $f.Sha) {
         Write-Host "Downloading $($f.Name) ..."
         Invoke-WebRequest -Uri $f.Url -OutFile $dest -UseBasicParsing
     }
-    $actual = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+    $actual = Get-Sha256Hex $dest
     if ($actual -ne $f.Sha) {
         throw "SHA-256 mismatch for $($f.Name): $actual"
     }
@@ -39,5 +50,6 @@ foreach ($f in $files) {
 
 $zip = Join-Path $PSScriptRoot 'offline-deps.zip'
 if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
 Write-Host "offline-deps.zip: $((Get-Item $zip).Length) bytes"
