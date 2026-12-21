@@ -119,3 +119,30 @@ Root cause found: `Coins` is a PlayerPrefs **float**, not an int.
 prices (e.g. 5.0). v2.1 wrote integer 999999, which reads back as a float
 of ~1.4e-39, so the shop showed 0 while `*_BOUGHT=1` showed PURCHASED.
 v2.2 writes the IEEE-754 bits of 999999f (`0x497423F0`) into the DWORD.
+
+## v2.3 — اصلاح واقعی سکه / Real Coins fix
+
+v2.2 هم روی PC رضا سکه را 0 نشان داد. علت: Unity روی Windows مقدار
+PlayerPrefs از نوع float را 4 بایت ذخیره نمی‌کند؛ آن را به‌صورت
+**double هشت‌بایتی با برچسب REG_DWORD** ذخیره می‌کند (همان مقدار
+«invalid DWORD» / `hex(4)` در regedit). بازی با `GetFloat` همان فرم
+8 بایتی را می‌خواند، پس DWORD چهاربایتی v2.1/v2.2 نادیده گرفته می‌شد
+و مقدار پیش‌فرض 0 نمایش داده می‌شد، درحالی‌که `*_BOUGHT=1` (int واقعی)
+درست PURCHASED نشان می‌داد. `CoinAmount` فقط فیلد متن فروشگاه است،
+موجودی همان کلید `Coins` است.
+
+v2.3 سکه را دقیقاً مثل خود Unity می‌نویسد: `RegSetValueEx` خام با
+type=`REG_DWORD` و data هشت‌بایتی double عدد 999999.0
+(`00 00 00 00 7E 84 2E 41`)، بعد آن را می‌خواند و نتیجه را در لاگ
+می‌نویسد. بازی باید هنگام فعال‌سازی بسته باشد، بعد اجرا شود.
+
+v2.2 still showed 0 coins on Reza's PC. Cause: on Windows Unity stores
+a PlayerPrefs float as an **8-byte double labelled REG_DWORD** (the
+"invalid DWORD" / `hex(4)` regedit value), not 4 bytes. `GetFloat`
+expects that 8-byte form, so the 4-byte DWORD from v2.1/v2.2 was
+ignored and the default 0 shown, while `*_BOUGHT=1` (real ints) showed
+PURCHASED. `CoinAmount` is only the shop text field; the balance is
+the `Coins` key. v2.3 writes it exactly like Unity: raw
+`RegSetValueEx`, type `REG_DWORD`, 8 bytes of double 999999.0
+(`00 00 00 00 7E 84 2E 41`), then reads it back into the log.
+Close the game, activate, then launch the game.

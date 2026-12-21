@@ -27,15 +27,23 @@ namespace GrannyLegacyTrainer
     // Coins + shop, from Reza's own GameAssembly.dll + global-metadata.dat
     // (Granny Legacy 1.8.2): the shop balance is the PlayerPrefs FLOAT key
     // "Coins" (MainMenu.AttemptBuy_* call PlayerPrefs.GetFloat/SetFloat and
-    // compare/subtract float prices, e.g. 5.0 for Grandpa) and every shop
-    // option is a PlayerPrefs int key "*_BOUGHT". v2.1 wrote Coins as the
-    // integer 999999; read back as float bits that is ~1.4e-39, so the shop
-    // showed 0 while *_BOUGHT=1 correctly showed PURCHASED. v2.2 writes the
-    // IEEE-754 bits of 999999f (0x497423F0) into the same DWORD.
-    // (MainMenu.AttemptBuy_GR / _EX / ...). On Windows Unity stores
-    // PlayerPrefs in HKCU\Software\<Company>\<Product> as DWORD values
+    // compare/subtract float prices, e.g. 5.0 for Grandpa; CoinAmount is
+    // only the shop text field) and every shop option is a PlayerPrefs int
+    // key "*_BOUGHT", which is why PURCHASED already worked.
+    // v2.1 wrote Coins as integer 999999 and v2.2 as the 4-byte float bits
+    // 0x497423F0; the shop still showed 0 both times. Reason: on Windows
+    // Unity does NOT store a PlayerPrefs float as 4 bytes. It stores it as
+    // an 8-byte DOUBLE labelled REG_DWORD (the famous "invalid DWORD" /
+    // hex(4) value in regedit). GetFloat expects that 8-byte form, so a
+    // plain 4-byte DWORD is ignored and the default 0 is shown.
+    // v2.3 therefore writes Coins exactly like Unity itself: raw
+    // RegSetValueEx, type REG_DWORD, data = 8 bytes of double 999999.0
+    // (00 00 00 00 7E 84 2E 41), then reads it back and logs the result.
+    // PlayerPrefs live in HKCU\Software\<Company>\<Product> as values
     // named "<key>_h<hash>", hash = djb2-xor seed 5381. While a cheat is
-    // on, a timer re-writes it, so the value stays frozen.
+    // on, a timer re-writes it, so the value stays frozen. The game must
+    // be closed when activating, then launched, so it reads the new value
+    // at start instead of overwriting it from its in-memory copy on exit.
     //
     // Health + ammo are runtime fields in the game (Health / AmmoAmount
     // in the metadata), not PlayerPrefs, so there is no fixed address to
@@ -44,9 +52,9 @@ namespace GrannyLegacyTrainer
     // Next Scan, then Freeze. Experimental until tested on Reza's PC.
     internal sealed class TrainerForm : Form
     {
-        // DWORD bits of the float 999999f, because "Coins" is a
-        // PlayerPrefs float, not an int (see note above).
-        private const int CoinAmount = unchecked((int)0x497423F0);
+        // "Coins" is a PlayerPrefs float; Unity stores floats on Windows
+        // as an 8-byte double under a REG_DWORD label (see note above).
+        private const double CoinAmount = 999999.0;
         private static readonly string[] UnlockKeys =
         {
             "NM_BOUGHT", "GRANDPA_BOUGHT", "EXTRAS_BOUGHT", "CC_BOUGHT",
@@ -91,7 +99,7 @@ namespace GrannyLegacyTrainer
             });
             Controls.Add(new Label
             {
-                Text = "Trainer Version: v2.2  |  Game Version: v1.8.2  |  Credit: Samdsr0971",
+                Text = "Trainer Version: v2.3  |  Game Version: v1.8.2  |  Credit: Samdsr0971",
                 AutoSize = true, Location = new Point(24, 54),
                 ForeColor = Color.FromArgb(170, 170, 170),
                 Font = new Font("Segoe UI", 9.5f)
@@ -192,7 +200,7 @@ namespace GrannyLegacyTrainer
 
             string found = FindGameFolder();
             if (found != null) _folderBox.Text = found;
-            Log("Trainer v2.2 started. Game folder: " +
+            Log("Trainer v2.3 started. Game folder: " +
                 (found ?? "not found yet"));
 
             for (int i = 0; i < 5; i++)
@@ -383,9 +391,11 @@ namespace GrannyLegacyTrainer
                     var done = new List<string>();
                     if (coins)
                     {
-                        key.SetValue(PrefName("Coins"), CoinAmount,
-                            RegistryValueKind.DWord);
+                        WriteUnityFloat(key, PrefName("Coins"), CoinAmount);
                         done.Add("Coins = 999,999");
+                        if (loud)
+                            Log("Coins registry read-back: " +
+                                ReadUnityFloat(key, PrefName("Coins")));
                     }
                     if (unlocks)
                     {
@@ -412,6 +422,48 @@ namespace GrannyLegacyTrainer
                     Log("ERROR " + ex.Message);
                 }
             }
+        }
+
+        // Unity's Windows PlayerPrefs float format: REG_DWORD type with
+        // 8 bytes of double data. .NET's RegistryKey.SetValue cannot
+        // produce that (DWord wants an int, byte[] becomes REG_BINARY),
+        // so write it raw, exactly like Unity's own SetFloat does.
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode,
+            SetLastError = true)]
+        private static extern int RegSetValueEx(IntPtr hKey, string name,
+            int reserved, int type, byte[] data, int dataLength);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode,
+            SetLastError = true)]
+        private static extern int RegQueryValueEx(IntPtr hKey, string name,
+            IntPtr reserved, out int type, byte[] data, ref int dataLength);
+
+        private const int RegDword = 4;
+
+        private static void WriteUnityFloat(RegistryKey key, string name,
+                                            double value)
+        {
+            byte[] data = BitConverter.GetBytes(value); // 8 bytes
+            int rc = RegSetValueEx(key.Handle.DangerousGetHandle(), name,
+                                   0, RegDword, data, data.Length);
+            if (rc != 0)
+                throw new InvalidOperationException(
+                    "RegSetValueEx failed, error " + rc);
+        }
+
+        private static string ReadUnityFloat(RegistryKey key, string name)
+        {
+            var data = new byte[16];
+            int length = data.Length;
+            int type;
+            int rc = RegQueryValueEx(key.Handle.DangerousGetHandle(), name,
+                                     IntPtr.Zero, out type, data,
+                                     ref length);
+            if (rc != 0) return "read failed, error " + rc;
+            string hex = BitConverter.ToString(data, 0, length);
+            if (length == 8)
+                return "type=" + type + " bytes=8 value=" +
+                       BitConverter.ToDouble(data, 0) + " hex=" + hex;
+            return "type=" + type + " bytes=" + length + " hex=" + hex;
         }
 
         private static string FindGameExe(string folder)
