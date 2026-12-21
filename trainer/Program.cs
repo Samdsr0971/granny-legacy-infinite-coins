@@ -50,9 +50,9 @@ namespace GrannyLegacyTrainer
 
         public TrainerForm()
         {
-            Text = "Granny Legacy Trainer - Infinite Coins v1.2.0";
+            Text = "Granny Legacy Trainer - Full Trainer v1.3.0";
             Width = 640;
-            Height = 360;
+            Height = 430;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(16, 19, 20);
             ForeColor = Color.White;
@@ -60,7 +60,7 @@ namespace GrannyLegacyTrainer
 
             var title = new Label
             {
-                Text = "Granny Legacy - Infinite Coins",
+                Text = "Granny Legacy - Full Trainer",
                 Font = new Font("Segoe UI", 18f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(195, 255, 0),
                 AutoSize = true,
@@ -106,13 +106,30 @@ namespace GrannyLegacyTrainer
             openFolder.Click += (s, e) => OpenGameFolder();
             Controls.Add(openFolder);
 
+
+            // Feature menu chips
+            string[] features = { "💰 پول بی‌نهایت", "❤ خون", "🔫 تیر بی‌نهایت", "🗡 اسلحه‌ها", "👕 اسکین‌ها" };
+            int chipX = 24;
+            foreach (string f in features)
+            {
+                var chip = new Label
+                {
+                    Text = f, AutoSize = false, Width = 108, Height = 34,
+                    Location = new Point(chipX, 204), TextAlign = ContentAlignment.MiddleCenter,
+                    BackColor = Color.FromArgb(26, 31, 34), ForeColor = Color.FromArgb(195, 255, 0),
+                    Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                    BorderStyle = BorderStyle.FixedSingle
+                };
+                Controls.Add(chip); chipX += 116;
+            }
+
             _status = new Label
             {
                 Text = "",
                 AutoSize = false,
                 Width = 572,
                 Height = 110,
-                Location = new Point(24, 204),
+                Location = new Point(24, 274),
                 ForeColor = Color.FromArgb(220, 220, 220)
             };
             Controls.Add(_status);
@@ -139,7 +156,8 @@ namespace GrannyLegacyTrainer
                 Height = 40,
                 BackColor = Color.FromArgb(26, 31, 34),
                 ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand
             };
         }
 
@@ -403,7 +421,7 @@ namespace GrannyLegacyTrainer
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using (var client = new WebClient())
             {
-                client.Headers.Add("User-Agent", "GrannyLegacyTrainer/1.2.0");
+                client.Headers.Add("User-Agent", "GrannyLegacyTrainer/1.3.0");
                 client.DownloadFile(url, zipPath);
             }
             log.Add("Downloaded " + url);

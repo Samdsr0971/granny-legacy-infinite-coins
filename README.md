@@ -38,7 +38,7 @@ dotnet build GrannyLegacyInfiniteCoins.csproj -c Release
 
 خروجی: `bin/Release/net472/GrannyLegacyInfiniteCoins.dll`
 
-## ترینر EXE / Trainer EXE (v1.2.0)
+## ترینر EXE / Trainer EXE (v1.3.0 — Full Trainer)
 
 فقط `GrannyLegacyTrainer.exe` را دانلود و اجرا کن؛ پوشه بازی را خودش پیدا
 می‌کند یا ازت می‌پرسد. اگر MelonLoader روی بازی نباشد، خودش نسخه رسمی
@@ -54,3 +54,12 @@ game's x86/x64 architecture, SHA-256 verified) if it is missing, creates
 the `Mods` folder, and installs the embedded infinite-coins DLL into it.
 On cracked copies it leaves the crack's own DLLs untouched and installs
 the MelonLoader proxy under a free alternative name.
+
+
+## v1.3.0 Full Trainer
+
+پول بی‌نهایت + خون بازیکن + تیر بی‌نهایت + آنلاک اسلحه‌ها و اسکین‌ها،
+روی نسخه کرکی هم کار می‌کند و آیکون اختصاصی دارد.
+
+Infinite coins + player health + infinite ammo + weapon/skin unlocks,
+works on cracked copies, with its own EXE icon.

@@ -5,7 +5,7 @@ using System.Reflection;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(GrannyLegacyInfiniteCoins.CoinMod),
-    "Granny Legacy Infinite Coins", "1.2.0", "Samdsr0971")]
+    "Granny Legacy Full Trainer", "1.3.0", "Samdsr0971")]
 [assembly: MelonColor(255, 195, 255, 0)]
 
 namespace GrannyLegacyInfiniteCoins
@@ -52,7 +52,7 @@ namespace GrannyLegacyInfiniteCoins
 
         public override void OnInitializeMelon()
         {
-            LoggerInstance.Msg("Infinite Coins loaded (target game: Granny Legacy PC 1.8.2). Balance target: " + CoinAmount);
+            LoggerInstance.Msg("Full Trainer loaded (target game: Granny Legacy PC 1.8.2, cracked copies OK): coins, health, ammo, weapons, skins.");
             LogGameVersion();
             ScanAndSet("start");
         }
@@ -176,14 +176,14 @@ namespace GrannyLegacyInfiniteCoins
 
             foreach (FieldInfo field in SafeFields(type, flags))
             {
-                if (!IsBalanceName(field.Name) || !IsNumeric(field.FieldType)) continue;
+                int target; if (!TryCategoryTarget(type, field.Name, field.FieldType, out target)) continue;
                 if (field.IsInitOnly || field.IsLiteral) continue;
 
                 if (field.IsStatic)
                 {
                     changed += TrySet(type.Name + "." + field.Name,
                         () => field.GetValue(null),
-                        v => field.SetValue(null, v), field.FieldType);
+                        v => field.SetValue(null, v), field.FieldType, target);
                 }
                 else
                 {
@@ -192,7 +192,7 @@ namespace GrannyLegacyInfiniteCoins
                         object captured = instance;
                         changed += TrySet(type.Name + "." + field.Name,
                             () => field.GetValue(captured),
-                            v => field.SetValue(captured, v), field.FieldType);
+                            v => field.SetValue(captured, v), field.FieldType, target);
                     }
                 }
             }
@@ -201,7 +201,7 @@ namespace GrannyLegacyInfiniteCoins
             {
                 if (!prop.CanRead || !prop.CanWrite) continue;
                 if (prop.GetIndexParameters().Length > 0) continue;
-                if (!IsBalanceName(prop.Name) || !IsNumeric(prop.PropertyType)) continue;
+                int target; if (!TryCategoryTarget(type, prop.Name, prop.PropertyType, out target)) continue;
 
                 MethodInfo getter = prop.GetGetMethod(true);
                 MethodInfo setter = prop.GetSetMethod(true);
@@ -211,7 +211,7 @@ namespace GrannyLegacyInfiniteCoins
                 {
                     changed += TrySet(type.Name + "." + prop.Name,
                         () => prop.GetValue(null, null),
-                        v => prop.SetValue(null, v, null), prop.PropertyType);
+                        v => prop.SetValue(null, v, null), prop.PropertyType, target);
                 }
                 else
                 {
@@ -220,7 +220,7 @@ namespace GrannyLegacyInfiniteCoins
                         object captured = instance;
                         changed += TrySet(type.Name + "." + prop.Name,
                             () => prop.GetValue(captured, null),
-                            v => prop.SetValue(captured, v, null), prop.PropertyType);
+                            v => prop.SetValue(captured, v, null), prop.PropertyType, target);
                     }
                 }
             }
@@ -228,7 +228,7 @@ namespace GrannyLegacyInfiniteCoins
             return changed;
         }
 
-        private int TrySet(string label, Func<object> get, Action<object> set, Type valueType)
+        private int TrySet(string label, Func<object> get, Action<object> set, Type valueType, int target = CoinAmount)
         {
             try
             {
@@ -236,9 +236,9 @@ namespace GrannyLegacyInfiniteCoins
                 if (raw == null) return 0;
                 double current = Convert.ToDouble(raw);
                 LogOnce("member:" + label, label + " = " + raw);
-                if (current < 0 || current >= CoinAmount) return 0;
-                set(Convert.ChangeType(CoinAmount, valueType));
-                LoggerInstance.Msg(label + ": " + raw + " -> " + CoinAmount);
+                if (current < 0 || current >= target) return 0;
+                set(Convert.ChangeType(target, valueType));
+                LoggerInstance.Msg(label + ": " + raw + " -> " + target);
                 return 1;
             }
             catch { return 0; }
@@ -317,6 +317,39 @@ namespace GrannyLegacyInfiniteCoins
             return name.StartsWith("Assembly-CSharp") ||
                    name.IndexOf("Granny", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    name.IndexOf("Legacy", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+
+        // Full trainer categories. Bool unlock flags (weapons/skins) -> true (1);
+        // numeric balances -> big value. Enemy/Granny health is never touched.
+        private static bool TryCategoryTarget(Type owner, string name, Type valueType, out int target)
+        {
+            target = 0;
+            string n = name.ToLowerInvariant();
+            string t = owner.Name.ToLowerInvariant();
+            foreach (string exclude in ExcludeWords)
+                if (n.Contains(exclude)) return false;
+            bool isBool = valueType == typeof(bool);
+            if (!isBool && !IsNumeric(valueType)) return false;
+
+            bool unlockWord = n.Contains("unlock") || n.Contains("owned") ||
+                n.Contains("purchased") || n.Contains("available") || n.Contains("has") ||
+                n.Contains("bought") || n.Contains("equipped");
+            if ((n.Contains("skin") || n.Contains("weapon") || n.Contains("gun") ||
+                 n.Contains("outfit") || n.Contains("costume")) && (unlockWord || isBool))
+            { target = 1; return true; }
+
+            if (isBool) return false;
+            if (IsBalanceName(name)) { target = CoinAmount; return true; }
+            if ((n.Contains("ammo") || n.Contains("bullet") || n.Contains("magazine") ||
+                 n.Contains("shots") || n.Contains("shells")) && !n.Contains("max"))
+            { target = 999; return true; }
+            bool enemy = t.Contains("granny") || t.Contains("enemy") || t.Contains("grandpa") || t.Contains("spider");
+            if (!enemy && (n.Contains("playerhealth") || n.Contains("playerhp") ||
+                ((n == "health" || n == "hp" || n.Contains("currenthealth")) &&
+                 (t.Contains("player") || t.Contains("character") || t.Contains("fps")))))
+            { target = 999; return true; }
+            return false;
         }
 
         private static bool IsBalanceName(string name)
