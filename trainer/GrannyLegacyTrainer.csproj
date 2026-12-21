@@ -5,8 +5,8 @@
     <AssemblyName>GrannyLegacyTrainer</AssemblyName>
     <RootNamespace>GrannyLegacyTrainer</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.3.0</Version>
-    <FileVersion>1.3.0.0</FileVersion>
+    <Version>1.4.0</Version>
+    <FileVersion>1.4.0.0</FileVersion>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <ApplicationIcon>trainer.ico</ApplicationIcon>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -31,5 +31,18 @@
   </ItemGroup>
   <Target Name="DecodeIcon" BeforeTargets="BeforeBuild" Condition="!Exists('trainer.ico')">
     <Exec Command="powershell -NoProfile -Command &quot;[IO.File]::WriteAllBytes('trainer.ico',[Convert]::FromBase64String([IO.File]::ReadAllText('trainer.ico.b64')))&quot;" />
+  </Target>
+  <!-- Offline bundle: pinned MelonLoader/Cpp2IL/Unity dependencies are
+       fetched and hash-checked at build time, then embedded so the game
+       never has to download them on first launch. -->
+  <Target Name="FetchOfflineDeps" BeforeTargets="PrepareResources"
+          Inputs="fetch-offline-deps.ps1" Outputs="offline-deps.zip">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File fetch-offline-deps.ps1"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <ItemGroup>
+      <EmbeddedResource Include="offline-deps.zip">
+        <LogicalName>offline-deps.zip</LogicalName>
+      </EmbeddedResource>
+    </ItemGroup>
   </Target>
 </Project>

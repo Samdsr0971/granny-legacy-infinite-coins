@@ -63,3 +63,20 @@ the MelonLoader proxy under a free alternative name.
 
 Infinite coins + player health + infinite ammo + weapon/skin unlocks,
 works on cracked copies, with its own EXE icon.
+
+## v1.4.0 — تک‌فایل آفلاین / Single-file offline trainer
+
+مثل ترینرهای کلاسیک: یک فایل EXE با منوی تیک‌دار (پول، خون، تیر، اسلحه،
+اسکین)، بدون لینک و بدون دانلود. MelonLoader و وابستگی‌های Il2Cpp
+(Cpp2IL و UnityDependencies نسخه Unity 2022.3.62 بازی 1.8.2) داخل خود
+EXE هستند و هنگام نصب در مسیر درست MelonLoader کپی می‌شوند، چون دانلود
+Cpp2IL روی PC رضا وسط راه قطع شد (لاگ 2026-12-21). تیک‌های منو در
+`UserData/GrannyTrainer.cfg` ذخیره می‌شوند.
+
+One EXE with a tick-box menu; MelonLoader, Cpp2IL
+2022.1.0-pre-release.21, its StrippedCodeRegSupport plugin and the Unity
+2022.3.62 dependencies are embedded (pinned + SHA-256 checked at build
+time by `trainer/fetch-offline-deps.ps1`) and seeded into
+`MelonLoader/Dependencies/Il2CppAssemblyGenerator/`, with `Config.cfg`
+versions pre-written and `force_offline_generation = true`, so first
+launch needs no GitHub download. In-game features still need Reza's test.

@@ -1,11 +1,12 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(GrannyLegacyInfiniteCoins.CoinMod),
-    "Granny Legacy Full Trainer", "1.3.0", "Samdsr0971")]
+    "Granny Legacy Full Trainer", "1.4.0", "Samdsr0971")]
 [assembly: MelonColor(255, 195, 255, 0)]
 
 namespace GrannyLegacyInfiniteCoins
@@ -69,10 +70,33 @@ namespace GrannyLegacyInfiniteCoins
             ScanAndSet("update");
         }
 
+        // Menu toggles written by the trainer EXE to
+        // UserData/GrannyTrainer.cfg; missing file = everything on.
+        private static bool Toggle(string key)
+        {
+            try
+            {
+                string path = Path.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    "UserData", "GrannyTrainer.cfg");
+                if (!File.Exists(path)) return true;
+                foreach (string line in File.ReadAllLines(path))
+                {
+                    string[] parts = line.Split('=');
+                    if (parts.Length == 2 &&
+                        parts[0].Trim().Equals(key, StringComparison.OrdinalIgnoreCase))
+                        return !parts[1].Trim().Equals("false",
+                            StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { }
+            return true;
+        }
+
         private void ScanAndSet(string reason)
         {
             int changed = 0;
-            try { changed += SetPlayerPrefsCoins(); }
+            try { if (Toggle("coins")) changed += SetPlayerPrefsCoins(); }
             catch (Exception ex) { LoggerInstance.Warning("PlayerPrefs scan failed: " + ex.Message); }
 
             try { changed += SetCoinMembers(); }
@@ -332,6 +356,8 @@ namespace GrannyLegacyInfiniteCoins
             bool isBool = valueType == typeof(bool);
             if (!isBool && !IsNumeric(valueType)) return false;
 
+            if ((n.Contains("skin") || n.Contains("outfit") || n.Contains("costume")) && !Toggle("skins")) return false;
+            if ((n.Contains("weapon") || n.Contains("gun")) && !Toggle("weapons")) return false;
             bool unlockWord = n.Contains("unlock") || n.Contains("owned") ||
                 n.Contains("purchased") || n.Contains("available") || n.Contains("has") ||
                 n.Contains("bought") || n.Contains("equipped");
@@ -340,10 +366,12 @@ namespace GrannyLegacyInfiniteCoins
             { target = 1; return true; }
 
             if (isBool) return false;
-            if (IsBalanceName(name)) { target = CoinAmount; return true; }
+            if (IsBalanceName(name)) { if (!Toggle("coins")) return false; target = CoinAmount; return true; }
+            if (!Toggle("ammo") && (n.Contains("ammo") || n.Contains("bullet"))) return false;
             if ((n.Contains("ammo") || n.Contains("bullet") || n.Contains("magazine") ||
                  n.Contains("shots") || n.Contains("shells")) && !n.Contains("max"))
             { target = 999; return true; }
+            if (!Toggle("health") && (n.Contains("health") || n == "hp")) return false;
             bool enemy = t.Contains("granny") || t.Contains("enemy") || t.Contains("grandpa") || t.Contains("spider");
             if (!enemy && (n.Contains("playerhealth") || n.Contains("playerhp") ||
                 ((n == "health" || n == "hp" || n.Contains("currenthealth")) &&

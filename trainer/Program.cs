@@ -47,10 +47,11 @@ namespace GrannyLegacyTrainer
         private readonly Label _status;
         private readonly Button _installButton;
         private readonly Button _launchButton;
+        private readonly CheckBox[] _toggles = new CheckBox[5];
 
         public TrainerForm()
         {
-            Text = "Granny Legacy Trainer - Full Trainer v1.3.0";
+            Text = "Granny Legacy Trainer - Full Trainer v1.4.0";
             Width = 640;
             Height = 430;
             StartPosition = FormStartPosition.CenterScreen;
@@ -70,7 +71,7 @@ namespace GrannyLegacyTrainer
 
             var hint = new Label
             {
-                Text = "پوشه بازی را انتخاب کن، بعد Install را بزن. MelonLoader و پوشه Mods خودکار نصب می‌شوند.",
+                Text = "گزینه‌ها را تیک بزن، پوشه بازی را انتخاب کن، Install را بزن. همه‌چیز داخل همین فایل است؛ دانلود لازم نیست.",
                 AutoSize = true,
                 Location = new Point(24, 62)
             };
@@ -107,19 +108,28 @@ namespace GrannyLegacyTrainer
             Controls.Add(openFolder);
 
 
-            // Feature menu chips
+            // Feature menu, like a classic trainer: tick what you want,
+            // everything else is inside this one EXE (no links, no downloads).
             string[] features = { "💰 پول بی‌نهایت", "❤ خون", "🔫 تیر بی‌نهایت", "🗡 اسلحه‌ها", "👕 اسکین‌ها" };
             int chipX = 24;
-            foreach (string f in features)
+            for (int i = 0; i < features.Length; i++)
             {
-                var chip = new Label
+                var chip = new CheckBox
                 {
-                    Text = f, AutoSize = false, Width = 108, Height = 34,
-                    Location = new Point(chipX, 204), TextAlign = ContentAlignment.MiddleCenter,
+                    Text = features[i], AutoSize = false, Width = 108, Height = 34,
+                    Location = new Point(chipX, 204), Checked = true,
+                    Appearance = Appearance.Button, TextAlign = ContentAlignment.MiddleCenter,
                     BackColor = Color.FromArgb(26, 31, 34), ForeColor = Color.FromArgb(195, 255, 0),
                     Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-                    BorderStyle = BorderStyle.FixedSingle
+                    FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand
                 };
+                chip.CheckedChanged += (sender, e) =>
+                {
+                    var box = (CheckBox)sender;
+                    box.ForeColor = box.Checked
+                        ? Color.FromArgb(195, 255, 0) : Color.FromArgb(120, 120, 120);
+                };
+                _toggles[i] = chip;
                 Controls.Add(chip); chipX += 116;
             }
 
@@ -359,6 +369,20 @@ namespace GrannyLegacyTrainer
                 proxyUsed = DownloadAndInstallMelonLoader(folder, x64, log);
             }
 
+            // Il2Cpp games: MelonLoader normally downloads Cpp2IL and the
+            // Unity dependencies from GitHub on first launch. On Reza's PC
+            // that download died mid-transfer (connection aborted, see his
+            // 2026-12-21 log), so the trainer carries those exact pinned
+            // files inside itself and seeds them before the game starts.
+            SeedOfflineDependencies(folder, log);
+
+            string[] keys = { "coins", "health", "ammo", "weapons", "skins" };
+            var cfg = new List<string>();
+            for (int i = 0; i < keys.Length; i++)
+                cfg.Add(keys[i] + "=" + (_toggles[i].Checked ? "true" : "false"));
+            File.WriteAllLines(Path.Combine(folder, "UserData", "GrannyTrainer.cfg"), cfg);
+            log.Add("Menu toggles: " + string.Join(", ", cfg));
+
             string target = Path.Combine(mods, "GrannyLegacyInfiniteCoins.dll");
             if (File.Exists(target))
             {
@@ -391,6 +415,13 @@ namespace GrannyLegacyTrainer
                 if (File.Exists(Path.Combine(folder, proxy))) { proxyFound = true; break; }
             }
             if (!proxyFound) missing.Add("MelonLoader proxy DLL");
+            string genDir = Path.Combine(folder, "MelonLoader", "Dependencies", "Il2CppAssemblyGenerator");
+            if (!File.Exists(Path.Combine(genDir, "Cpp2IL", "Cpp2IL.exe"))) missing.Add("Cpp2IL.exe");
+            if (!File.Exists(Path.Combine(genDir, "Cpp2IL", "Plugins", "Cpp2IL.Plugin.StrippedCodeRegSupport.dll")))
+                missing.Add("Cpp2IL plugin");
+            if (!Directory.Exists(Path.Combine(genDir, "UnityDependencies")) ||
+                Directory.GetFiles(Path.Combine(genDir, "UnityDependencies"), "*.dll").Length == 0)
+                missing.Add("UnityDependencies");
 
             try
             {
@@ -418,13 +449,32 @@ namespace GrannyLegacyTrainer
             string expectedHash = x64 ? MelonX64Sha256 : MelonX86Sha256;
             string zipPath = Path.Combine(Path.GetTempPath(), zipName);
 
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            using (var client = new WebClient())
+            bool embedded = x64 && ExtractEmbeddedFile("MelonLoader.x64.zip", zipPath);
+            if (embedded)
             {
-                client.Headers.Add("User-Agent", "GrannyLegacyTrainer/1.3.0");
-                client.DownloadFile(url, zipPath);
+                log.Add("MelonLoader zip taken from inside the trainer (offline).");
             }
-            log.Add("Downloaded " + url);
+            else
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                Exception lastError = null;
+                for (int attempt = 1; attempt <= 3; attempt++)
+                {
+                    try
+                    {
+                        using (var client = new WebClient())
+                        {
+                            client.Headers.Add("User-Agent", "GrannyLegacyTrainer/1.4.0");
+                            client.DownloadFile(url, zipPath);
+                        }
+                        lastError = null;
+                        break;
+                    }
+                    catch (Exception ex) { lastError = ex; }
+                }
+                if (lastError != null) throw lastError;
+                log.Add("Downloaded " + url);
+            }
 
             string actualHash;
             using (var sha = SHA256.Create())
@@ -500,6 +550,107 @@ namespace GrannyLegacyTrainer
             try { File.Delete(zipPath); } catch { }
             log.Add("MelonLoader " + MelonVersion + " installed.");
             return proxyName;
+        }
+
+
+        // The offline bundle is a zip embedded in this EXE at build time
+        // (see fetch-offline-deps.ps1): MelonLoader x64, Cpp2IL, its
+        // StrippedCodeRegSupport plugin and the Unity 2022.3.62
+        // dependencies, all pinned and SHA-256 checked during the build.
+        private static bool ExtractEmbeddedFile(string entryName, string destination)
+        {
+            using (Stream resource = Assembly.GetExecutingAssembly()
+                       .GetManifestResourceStream("offline-deps.zip"))
+            {
+                if (resource == null) return false;
+                using (var archive = new ZipArchive(resource, ZipArchiveMode.Read))
+                {
+                    ZipArchiveEntry entry = archive.GetEntry(entryName);
+                    if (entry == null) return false;
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    entry.ExtractToFile(destination, true);
+                    return true;
+                }
+            }
+        }
+
+        private void SeedOfflineDependencies(string folder, List<string> log)
+        {
+            string genDir = Path.Combine(folder, "MelonLoader", "Dependencies",
+                                         "Il2CppAssemblyGenerator");
+            string cpp2ilDir = Path.Combine(genDir, "Cpp2IL");
+            string pluginsDir = Path.Combine(cpp2ilDir, "Plugins");
+            string unityDir = Path.Combine(genDir, "UnityDependencies");
+            Directory.CreateDirectory(pluginsDir);
+            Directory.CreateDirectory(unityDir);
+
+            // A half-downloaded Cpp2IL.exe from the failed first launch
+            // would be trusted by MelonLoader, so always overwrite.
+            if (!ExtractEmbeddedFile("Cpp2IL.exe", Path.Combine(cpp2ilDir, "Cpp2IL.exe")))
+                throw new InvalidOperationException("Cpp2IL is missing inside the trainer EXE.");
+            if (!ExtractEmbeddedFile("Cpp2IL.Plugin.StrippedCodeRegSupport.dll",
+                    Path.Combine(pluginsDir, "Cpp2IL.Plugin.StrippedCodeRegSupport.dll")))
+                throw new InvalidOperationException("Cpp2IL plugin is missing inside the trainer EXE.");
+
+            string unityZip = Path.Combine(genDir, "UnityDependencies_2022.3.62.zip");
+            if (!ExtractEmbeddedFile("UnityDependencies_2022.3.62.zip", unityZip))
+                throw new InvalidOperationException("Unity dependencies are missing inside the trainer EXE.");
+            using (ZipArchive archive = ZipFile.OpenRead(unityZip))
+            {
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    if (entry.FullName.EndsWith("/")) continue;
+                    string dest = Path.Combine(unityDir, Path.GetFileName(entry.FullName));
+                    entry.ExtractToFile(dest, true);
+                }
+            }
+            log.Add("Offline Il2Cpp dependencies seeded: Cpp2IL 2022.1.0-pre-release.21, " +
+                    "UnityDependencies 2022.3.62 (" +
+                    Directory.GetFiles(unityDir, "*.dll").Length + " dlls).");
+
+            // MelonLoader only skips its downloads when Config.cfg says
+            // these exact versions are already installed. GameAssemblyHash
+            // stays empty so assembly generation still runs on first launch.
+            File.WriteAllText(Path.Combine(genDir, "Config.cfg"),
+                "[Il2CppAssemblyGenerator]\n" +
+                "GameAssemblyHash = \"\"\n" +
+                "DeobfuscationRegex = \"\"\n" +
+                "UnityVersion = \"2022.3.62\"\n" +
+                "DumperVersion = \"2022.1.0-pre-release.21\"\n" +
+                "DumperSCRSVersion = \"2022.1.0-pre-release.21\"\n" +
+                "OldFiles = []\n");
+            log.Add("Il2CppAssemblyGenerator Config.cfg written (downloads skipped).");
+
+            // Also stop MelonLoader contacting its RemoteAPI at all.
+            string userData = Path.Combine(folder, "UserData");
+            Directory.CreateDirectory(userData);
+            string loaderCfg = Path.Combine(userData, "Loader.cfg");
+            if (File.Exists(loaderCfg))
+            {
+                string text = File.ReadAllText(loaderCfg);
+                if (text.Contains("force_offline_generation"))
+                {
+                    text = System.Text.RegularExpressions.Regex.Replace(text,
+                        @"force_offline_generation\s*=\s*(true|false)",
+                        "force_offline_generation = true");
+                }
+                else if (text.Contains("[unityengine]"))
+                {
+                    text = text.Replace("[unityengine]",
+                        "[unityengine]\nforce_offline_generation = true");
+                }
+                else
+                {
+                    text += "\n[unityengine]\nforce_offline_generation = true\n";
+                }
+                File.WriteAllText(loaderCfg, text);
+            }
+            else
+            {
+                File.WriteAllText(loaderCfg,
+                    "[unityengine]\nforce_offline_generation = true\n");
+            }
+            log.Add("Loader.cfg: force_offline_generation = true");
         }
 
         private void LaunchGame()
