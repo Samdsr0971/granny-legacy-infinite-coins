@@ -30,6 +30,6 @@
     </EmbeddedResource>
   </ItemGroup>
   <Target Name="DecodeIcon" BeforeTargets="BeforeBuild" Condition="!Exists('trainer.ico')">
-    <Exec Command="powershell -NoProfile -Command \"[IO.File]::WriteAllBytes('trainer.ico',[Convert]::FromBase64String([IO.File]::ReadAllText('trainer.ico.b64')))\"" />
+    <Exec Command="powershell -NoProfile -Command &quot;[IO.File]::WriteAllBytes('trainer.ico',[Convert]::FromBase64String([IO.File]::ReadAllText('trainer.ico.b64')))&quot;" />
   </Target>
 </Project>
