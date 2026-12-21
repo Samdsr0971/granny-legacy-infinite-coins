@@ -23,10 +23,17 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
   <!-- The mod DLL is built first by the workflow, then embedded into this EXE
-       so Reza only downloads and runs one file. -->
+       so Reza only downloads and runs one file. The offline bundle is
+       fetched by FetchOfflineDeps below before resources are processed;
+       it must be declared here, not inside that target, or
+       PrepareResourceNames has already run and the zip is silently
+       left out of the EXE. -->
   <ItemGroup>
     <EmbeddedResource Include="..\bin\Release\net472\GrannyLegacyInfiniteCoins.dll">
       <LogicalName>GrannyLegacyInfiniteCoins.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="offline-deps.zip">
+      <LogicalName>offline-deps.zip</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <Target Name="DecodeIcon" BeforeTargets="BeforeBuild" Condition="!Exists('trainer.ico')">
@@ -35,14 +42,9 @@
   <!-- Offline bundle: pinned MelonLoader/Cpp2IL/Unity dependencies are
        fetched and hash-checked at build time, then embedded so the game
        never has to download them on first launch. -->
-  <Target Name="FetchOfflineDeps" BeforeTargets="PrepareResources"
+  <Target Name="FetchOfflineDeps" BeforeTargets="BeforeBuild;PrepareResourceNames"
           Inputs="fetch-offline-deps.ps1" Outputs="offline-deps.zip">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File fetch-offline-deps.ps1"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
-    <ItemGroup>
-      <EmbeddedResource Include="offline-deps.zip">
-        <LogicalName>offline-deps.zip</LogicalName>
-      </EmbeddedResource>
-    </ItemGroup>
   </Target>
 </Project>
