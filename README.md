@@ -33,3 +33,12 @@ dotnet build GrannyLegacyInfiniteCoins.csproj -c Release
 ```
 
 خروجی: `bin/Release/net472/GrannyLegacyInfiniteCoins.dll`
+
+## ترینر EXE / Trainer EXE (v1.1.0)
+
+فقط `GrannyLegacyTrainer.exe` را دانلود و اجرا کن؛ پوشه بازی را خودش پیدا
+می‌کند یا ازت می‌پرسد، بودن MelonLoader را چک می‌کند و DLL پول بی‌نهایت
+را داخل پوشه `Mods` نصب می‌کند.
+
+Run `GrannyLegacyTrainer.exe`: it finds or asks for the game folder, checks
+for MelonLoader, and installs the embedded infinite-coins DLL into `Mods`.
