@@ -6,7 +6,7 @@ using System.Reflection;
 using MelonLoader;
 
 [assembly: MelonInfo(typeof(GrannyLegacyInfiniteCoins.CoinMod),
-    "Granny Legacy Full Trainer", "1.4.0", "Samdsr0971")]
+    "Granny Legacy Full Trainer", "1.4.2", "Samdsr0971")]
 [assembly: MelonColor(255, 195, 255, 0)]
 
 namespace GrannyLegacyInfiniteCoins
@@ -36,19 +36,20 @@ namespace GrannyLegacyInfiniteCoins
             "spawn", "pickup", "collect", "rewardamount"
         };
 
-        private static readonly string[] PlayerPrefsKeys =
+        // Exact keys from global-metadata.dat of Reza's 1.8.2 copy:
+        // string literal "Coins" is the balance; *_BOUGHT are shop unlocks.
+        private static readonly string[] PlayerPrefsKeys = { "Coins" };
+        private static readonly string[] UnlockKeys =
         {
-            "Coins", "Coin", "coins", "coin", "Money", "money",
-            "Currency", "currency", "Gold", "gold", "Cash", "cash",
-            "PlayerCoins", "playerCoins", "TotalCoins", "totalCoins",
-            "CoinCount", "coinCount", "CoinsCount", "coinsCount",
-            "EscapeCoins", "escapeCoins", "CoinAmount", "coinAmount",
-            "CurrentCoins", "currentCoins", "SavedCoins", "savedCoins",
-            "ShopCoins", "shopCoins", "Balance", "balance"
+            "NM_BOUGHT", "GRANDPA_BOUGHT", "EXTRAS_BOUGHT", "CC_BOUGHT",
+            "CH_BOUGHT", "TRAP_BOUGHT", "VERC_BOUGHT", "FLASH_BOUGHT",
+            "EXTRAPS_BOUGHT", "SH_BOUGHT", "IM_BOUGHT", "ROBO_BOUGHT",
+            "HO_BOUGHT"
         };
 
         private DateTime _nextScan = DateTime.MinValue;
         private bool _loggedSummary;
+        private bool _loggedDiagnostics;
         private readonly HashSet<string> _loggedMembers = new HashSet<string>();
 
         public override void OnInitializeMelon()
@@ -60,6 +61,8 @@ namespace GrannyLegacyInfiniteCoins
 
         public override void OnSceneWasLoaded(int buildIndex, string sceneName)
         {
+            LoggerInstance.Msg("Scene loaded: " + sceneName);
+            _loggedSummary = false;
             _nextScan = DateTime.UtcNow.AddSeconds(1);
         }
 
@@ -101,6 +104,16 @@ namespace GrannyLegacyInfiniteCoins
 
             try { changed += SetCoinMembers(); }
             catch (Exception ex) { LoggerInstance.Warning("Member scan failed: " + ex.Message); }
+
+            try { if (Toggle("coins")) changed += SetExactMainMenuCoinText(); } catch (Exception ex) { LoggerInstance.Warning("MainMenu coin text failed: " + ex.Message); }
+            try { if (Toggle("coins")) changed += SetShopUiText(); }
+            catch (Exception ex) { LoggerInstance.Warning("Shop UI scan failed: " + ex.Message); }
+
+            if (!_loggedDiagnostics)
+            {
+                _loggedDiagnostics = true;
+                try { LogDiagnostics(); } catch (Exception ex) { LoggerInstance.Warning("Diagnostics failed: " + ex.Message); }
+            }
 
             if (!_loggedSummary)
             {
@@ -147,21 +160,35 @@ namespace GrannyLegacyInfiniteCoins
             {
                 try
                 {
-                    // Only touch keys the game itself already created.
-                    if (!(bool)hasKey.Invoke(null, new object[] { key })) continue;
-                    int current = (int)getInt.Invoke(null, new object[] { key });
-                    LogOnce("prefs:" + key,
-                        "PlayerPrefs key '" + key + "' = " + current);
-                    if (current < CoinAmount)
+                    bool exists = (bool)hasKey.Invoke(null, new object[] { key });
+                    int current = exists ? (int)getInt.Invoke(null, new object[] { key }) : 0;
+                    if (exists)
+                        LogOnce("prefs:" + key,
+                            "PlayerPrefs key '" + key + "' = " + current);
+                    // Set even missing keys: if the shop reads one of these
+                    // names with GetInt(key, 0), creating it is the fix.
+                    if (!exists || current < CoinAmount)
                     {
                         setInt.Invoke(null, new object[] { key, CoinAmount });
                         changed++;
+                        LogOnce("exact:" + key, "Exact PlayerPrefs '" + key + "' " + current + " -> " + CoinAmount);
                     }
                 }
                 catch { /* one bad key must not stop the rest */ }
             }
 
-            if (changed > 0 && save != null)
+            if (Toggle("unlocks"))
+            {
+                foreach (string key in UnlockKeys)
+                {
+                    try
+                    {
+                        int cur = (int)getInt.Invoke(null, new object[] { key });
+                        if (cur < 1) { setInt.Invoke(null, new object[] { key, 1 }); changed++; }
+                    } catch { }
+                }
+            }
+            if (save != null)
             {
                 try { save.Invoke(null, null); } catch { }
             }
@@ -194,8 +221,7 @@ namespace GrannyLegacyInfiniteCoins
         private int SetMembersOnType(Type type)
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
-                                       BindingFlags.Static | BindingFlags.Instance |
-                                       BindingFlags.DeclaredOnly;
+                                       BindingFlags.Static | BindingFlags.Instance;
             int changed = 0;
 
             foreach (FieldInfo field in SafeFields(type, flags))
@@ -258,6 +284,14 @@ namespace GrannyLegacyInfiniteCoins
             {
                 object raw = get();
                 if (raw == null) return 0;
+                if (valueType == typeof(string))
+                {
+                    LogOnce("member:" + label, label + " = " + raw);
+                    if (raw.ToString() == target.ToString()) return 0;
+                    set(target.ToString());
+                    LoggerInstance.Msg(label + ": " + raw + " -> " + target);
+                    return 1;
+                }
                 double current = Convert.ToDouble(raw);
                 LogOnce("member:" + label, label + " = " + raw);
                 if (current < 0 || current >= target) return 0;
@@ -314,17 +348,195 @@ namespace GrannyLegacyInfiniteCoins
                 if (unityObject == null || !unityObject.IsAssignableFrom(type))
                     return found;
 
-                MethodInfo find = unityObject.GetMethod("FindObjectsOfType",
-                    new[] { typeof(Type) });
-                if (find == null) return found;
-
-                var result = find.Invoke(null, new object[] { type }) as IEnumerable;
-                if (result == null) return found;
-                foreach (object item in result)
-                    if (item != null) found.Add(item);
+                foreach (string methodName in new[] { "FindObjectsOfType", "FindObjectsByType" })
+                {
+                    try
+                    {
+                        foreach (MethodInfo find in unityObject.GetMethods(
+                            BindingFlags.Public | BindingFlags.Static))
+                        {
+                            if (find.Name != methodName || find.IsGenericMethod) continue;
+                            ParameterInfo[] ps = find.GetParameters();
+                            if (ps.Length == 0 || ps[0].ParameterType != typeof(Type)) continue;
+                            object[] args = new object[ps.Length];
+                            args[0] = type;
+                            for (int i = 1; i < ps.Length; i++)
+                                args[i] = ps[i].ParameterType.IsEnum
+                                    ? Enum.ToObject(ps[i].ParameterType, 0) : null;
+                            var result = find.Invoke(null, args) as IEnumerable;
+                            if (result == null) continue;
+                            foreach (object item in result)
+                                if (item != null && !found.Contains(item)) found.Add(item);
+                            if (found.Count > 0) return found;
+                        }
+                    }
+                    catch { }
+                }
+                // Inactive shop objects: Resources.FindObjectsOfTypeAll
+                try
+                {
+                    Type resources = FindType("UnityEngine.Resources");
+                    MethodInfo all = resources == null ? null :
+                        resources.GetMethod("FindObjectsOfTypeAll", new[] { typeof(Type) });
+                    if (all != null)
+                    {
+                        var result = all.Invoke(null, new object[] { type }) as IEnumerable;
+                        if (result != null)
+                            foreach (object item in result)
+                                if (item != null && !found.Contains(item)) found.Add(item);
+                    }
+                }
+                catch { }
             }
             catch { }
             return found;
+        }
+
+
+        // MainMenu.CoinAmount is a TMP_Text field (metadata field 11920 on
+        // type MainMenu, next to GrandpaBought/ExtrasBought). Set its text.
+        private int SetExactMainMenuCoinText()
+        {
+            int changed = 0;
+            foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (!IsGameAssembly(a)) continue;
+                Type mainMenu = a.GetType("MainMenu") ?? a.GetType("Il2CppMainMenu");
+                if (mainMenu == null) continue;
+                FieldInfo f = mainMenu.GetField("CoinAmount",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (f == null) continue;
+                foreach (object inst in FindInstances(mainMenu))
+                {
+                    try
+                    {
+                        object label = f.GetValue(inst);
+                        if (label == null) continue;
+                        PropertyInfo text = label.GetType().GetProperty("text");
+                        if (text == null || !text.CanWrite) continue;
+                        string cur = Convert.ToString(text.GetValue(label, null));
+                        if (cur != CoinAmount.ToString())
+                        { text.SetValue(label, CoinAmount.ToString(), null); changed++; }
+                        LogOnce("mainmenu-coin", "MainMenu.CoinAmount text was '" + cur + "'");
+                    } catch { }
+                }
+            }
+            return changed;
+        }
+
+        // ---- Shop UI text --------------------------------------------------
+        // Last resort + evidence: if a UI label named like a coin balance
+        // shows a number, set the label too, and log every shop-ish label.
+        private int SetShopUiText()
+        {
+            int changed = 0;
+            string[] textTypeNames = { "Text", "TMP_Text", "TextMeshProUGUI", "TextMeshPro" };
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string an = assembly.GetName().Name ?? "";
+                if (an.IndexOf("UnityEngine.UI", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    an.IndexOf("TextMeshPro", StringComparison.OrdinalIgnoreCase) < 0 &&
+                    an.IndexOf("Assembly-CSharp", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                Type[] types;
+                try { types = assembly.GetTypes(); }
+                catch (ReflectionTypeLoadException ex) { types = ex.Types; }
+                catch { continue; }
+                foreach (Type type in types)
+                {
+                    if (type == null || Array.IndexOf(textTypeNames, type.Name) < 0) continue;
+                    PropertyInfo textProp = type.GetProperty("text");
+                    PropertyInfo nameProp = type.GetProperty("name");
+                    if (textProp == null || !textProp.CanWrite) continue;
+                    foreach (object ui in FindSceneObjects(type))
+                    {
+                        try
+                        {
+                            string objName = nameProp == null ? "" :
+                                Convert.ToString(nameProp.GetValue(ui, null)) ?? "";
+                            string text = Convert.ToString(textProp.GetValue(ui, null)) ?? "";
+                            string lower = objName.ToLowerInvariant();
+                            bool coinish = lower.Contains("coin") || lower.Contains("money") ||
+                                           lower.Contains("balance") || lower.Contains("currency") ||
+                                           lower.Contains("shop");
+                            if (coinish)
+                                LogOnce("ui:" + type.Name + ":" + objName,
+                                    "UI " + type.Name + " '" + objName + "' text='" + text + "'");
+                            int shown;
+                            if (coinish && int.TryParse(text.Trim(), out shown) && shown < CoinAmount)
+                            {
+                                textProp.SetValue(ui, CoinAmount.ToString(), null);
+                                changed++;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            return changed;
+        }
+
+        // ---- Diagnostics ---------------------------------------------------
+        private void LogDiagnostics()
+        {
+            LoggerInstance.Msg("--- Trainer diagnostics ---");
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string an = assembly.GetName().Name ?? "";
+                if (IsGameAssembly(assembly))
+                    LoggerInstance.Msg("Game assembly scanned: " + an);
+            }
+            int typeHits = 0, memberHits = 0;
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (!IsGameAssembly(assembly)) continue;
+                Type[] types;
+                try { types = assembly.GetTypes(); }
+                catch (ReflectionTypeLoadException ex) { types = ex.Types; }
+                catch { continue; }
+                foreach (Type type in types)
+                {
+                    if (type == null) continue;
+                    string tn = type.Name.ToLowerInvariant();
+                    bool interestingType = tn.Contains("coin") || tn.Contains("shop") ||
+                        tn.Contains("save") || tn.Contains("money") || tn.Contains("currency") ||
+                        tn.Contains("player") || tn.Contains("game") || tn.Contains("menu");
+                    const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
+                        BindingFlags.Static | BindingFlags.Instance;
+                    foreach (PropertyInfo prop in SafeProperties(type, flags))
+                    {
+                        string pn = prop.Name.ToLowerInvariant();
+                        if ((pn.Contains("coin") || pn.Contains("money") || pn.Contains("currency") ||
+                             pn.Contains("balance") || pn.Contains("cash") || pn.Contains("gold")) &&
+                            memberHits < 120)
+                        {
+                            memberHits++;
+                            LoggerInstance.Msg("Candidate property: " + type.FullName + "." +
+                                prop.Name + " : " + prop.PropertyType.Name +
+                                " writable=" + prop.CanWrite);
+                        }
+                    }
+                    foreach (FieldInfo field in SafeFields(type, flags))
+                    {
+                        string fn = field.Name.ToLowerInvariant();
+                        if ((fn.Contains("coin") || fn.Contains("money") || fn.Contains("currency") ||
+                             fn.Contains("balance") || fn.Contains("cash") || fn.Contains("gold")) &&
+                            memberHits < 120)
+                        {
+                            memberHits++;
+                            LoggerInstance.Msg("Candidate field: " + type.FullName + "." +
+                                field.Name + " : " + field.FieldType.Name);
+                        }
+                    }
+                    if (interestingType && typeHits < 80)
+                    {
+                        typeHits++;
+                        LoggerInstance.Msg("Interesting type: " + type.FullName);
+                    }
+                }
+            }
+            LoggerInstance.Msg("Diagnostics done: " + typeHits + " types, " +
+                memberHits + " coin-like members listed.");
         }
 
         // ---- Helpers ------------------------------------------------------
@@ -332,15 +544,15 @@ namespace GrannyLegacyInfiniteCoins
         private static bool IsGameAssembly(Assembly assembly)
         {
             string name = assembly.GetName().Name ?? "";
-            if (name.StartsWith("System") || name.StartsWith("Microsoft") ||
-                name.StartsWith("UnityEngine") || name.StartsWith("Unity.") ||
-                name.StartsWith("MelonLoader") || name.StartsWith("Harmony") ||
-                name.StartsWith("0Harmony") || name.StartsWith("Il2Cpp") ||
-                name == "mscorlib" || name == "netstandard")
-                return false;
-            return name.StartsWith("Assembly-CSharp") ||
-                   name.IndexOf("Granny", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   name.IndexOf("Legacy", StringComparison.OrdinalIgnoreCase) >= 0;
+            // IL2CPP games: MelonLoader generates interop assemblies named
+            // Il2CppAssembly-CSharp etc. Excluding every Il2Cpp* assembly
+            // (the old bug) meant the scan never saw the game's types.
+            if (name.IndexOf("Assembly-CSharp", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            if (name.IndexOf("Granny", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("Legacy", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            return false;
         }
 
 
@@ -354,7 +566,7 @@ namespace GrannyLegacyInfiniteCoins
             foreach (string exclude in ExcludeWords)
                 if (n.Contains(exclude)) return false;
             bool isBool = valueType == typeof(bool);
-            if (!isBool && !IsNumeric(valueType)) return false;
+            if (!isBool && !IsNumeric(valueType) && valueType != typeof(string)) return false;
 
             if ((n.Contains("skin") || n.Contains("outfit") || n.Contains("costume")) && !Toggle("skins")) return false;
             if ((n.Contains("weapon") || n.Contains("gun")) && !Toggle("weapons")) return false;
@@ -366,6 +578,7 @@ namespace GrannyLegacyInfiniteCoins
             { target = 1; return true; }
 
             if (isBool) return false;
+            if (valueType == typeof(string) && !IsBalanceName(name)) return false;
             if (IsBalanceName(name)) { if (!Toggle("coins")) return false; target = CoinAmount; return true; }
             if (!Toggle("ammo") && (n.Contains("ammo") || n.Contains("bullet"))) return false;
             if ((n.Contains("ammo") || n.Contains("bullet") || n.Contains("magazine") ||
@@ -399,16 +612,27 @@ namespace GrannyLegacyInfiniteCoins
 
         private static Type FindType(string fullName)
         {
+            // IL2CPP interop types are prefixed: Il2CppUnityEngine.PlayerPrefs
+            string shortName = fullName.Substring(fullName.LastIndexOf('.') + 1);
+            Type suffixMatch = null;
             foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
                 try
                 {
-                    Type type = assembly.GetType(fullName);
+                    Type type = assembly.GetType(fullName) ??
+                                assembly.GetType("Il2Cpp" + fullName);
                     if (type != null) return type;
+                    foreach (Type candidate in assembly.GetTypes())
+                    {
+                        if (candidate.Name == shortName &&
+                            (candidate.FullName.EndsWith(fullName) ||
+                             candidate.FullName.EndsWith("Il2Cpp" + fullName)))
+                            suffixMatch = candidate;
+                    }
                 }
                 catch { }
             }
-            return null;
+            return suffixMatch;
         }
 
         private static FieldInfo[] SafeFields(Type type, BindingFlags flags)
