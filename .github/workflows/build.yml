@@ -40,8 +40,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create $env:GITHUB_REF_NAME GrannyLegacyTrainer.exe GrannyLegacyInfiniteCoins.zip `
-            --title "Granny Legacy Trainer $env:GITHUB_REF_NAME" `
-            --notes "Windows EXE trainer: run GrannyLegacyTrainer.exe, pick the game folder, click Install. Needs MelonLoader 0.7.3 on the game. Untested on the target PC yet - if coins do not change, send MelonLoader/Latest.log."
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag GrannyLegacyTrainer.exe GrannyLegacyInfiniteCoins.zip --clobber
+          } else {
+            gh release create $tag GrannyLegacyTrainer.exe GrannyLegacyInfiniteCoins.zip --title "Granny Legacy Trainer $tag" --generate-notes
+          }
